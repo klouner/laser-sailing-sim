@@ -26,7 +26,7 @@ export const LEADERBOARD_URL = '';
 //   ?room=название           — закрытая акватория, например для группы учеников
 // Проверки не должны выглядеть посетителями: с localhost, при utm_source=selftest и в браузере под управлением
 // автоматики (navigator.webdriver) к боевому сервису страница не подключается никогда.
-export const NET_LIVE = false;
+export const NET_LIVE = true;
 const NET_URL = 'wss://sh38.ru/laser-net';
 /** Куда подключаться: адрес сервиса или null. Отдельной функцией, чтобы правила проверялись тестом. */
 export function netAddress(search, hostname, webdriver, live = NET_LIVE) {

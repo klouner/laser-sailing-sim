@@ -1,0 +1,28 @@
+# Общая акватория «Лазер 3D» на VDS. Порт открыт только на 127.0.0.1: наружу сервис выставляет nginx.
+# Запуск: docker compose up -d --build. Журнал: docker logs laser-net. Остановка: docker compose down.
+services:
+  net:
+    build: .
+    image: laser-net:1
+    container_name: laser-net
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8788:8788"
+    environment:
+      NET_ORIGINS: "https://klouner.github.io"
+    # адреса и секрет STUN/TURN для голоса: файл с правами 600, в репозиторий не кладётся
+    env_file:
+      - path: /etc/laser-net.env
+        required: false
+    # сервер общий: сервис не должен мешать соседям ни при какой нагрузке
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.5
+    pids_limit: 64
+    logging:
+      driver: json-file
+      options: { max-size: "1m", max-file: "2" }

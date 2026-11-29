@@ -5,6 +5,7 @@
 //   NET_ORIGINS      разрешённые источники страниц через запятую, по умолчанию https://klouner.github.io
 //   NET_DEV=1        дополнительно разрешить страницы с localhost (разработка и проверки)
 //   NET_MAX_PER_IP   подключений с одного адреса, по умолчанию 40
+//   NET_TRUST_PROXY=1 верить заголовку X-Real-IP от любого соседа: для контейнера, чей порт виден только nginx
 //   NET_STUN         адрес своего STUN, например stun:sh38.ru:3478
 //   NET_TURN         адрес своего TURN, например turn:sh38.ru:3478
 //   NET_TURN_SECRET  общий секрет coturn (static-auth-secret). В репозиторий не класть.
@@ -39,6 +40,7 @@ export function startServer(opts = {}) {
   const port = opts.port ?? +(env.NET_PORT || 8788), host = opts.host || env.NET_HOST || '127.0.0.1';
   const allowed = (opts.origins || env.NET_ORIGINS || 'https://klouner.github.io').split(',').map((s) => s.trim()).filter(Boolean);
   const dev = opts.dev ?? env.NET_DEV === '1';
+  const trustProxy = opts.trustProxy ?? env.NET_TRUST_PROXY === '1';
   const hub = createHub({ maxPerIp: +(env.NET_MAX_PER_IP || 40), ice: () => iceServers(env), ...(opts.hub || {}) });
 
   const server = http.createServer((req, res) => {
@@ -52,7 +54,8 @@ export function startServer(opts = {}) {
     if (!originAllowed(req.headers.origin, allowed, dev)) { socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'); socket.destroy(); return; }
     wss.handleUpgrade(req, socket, head, (ws) => {
       // за nginx настоящий адрес приходит в X-Real-IP; заголовку верим, только если соединение пришло с этой же машины
-      const peer = req.socket.remoteAddress || '', local = /^(127\.|::1$|::ffff:127\.)/.test(peer);
+      // в контейнере nginx виден не как 127.0.0.1, а как шлюз моста: NET_TRUST_PROXY=1 включают, только когда порт открыт одному nginx
+      const peer = req.socket.remoteAddress || '', local = trustProxy || /^(127\.|::1$|::ffff:127\.)/.test(peer);
       const ip = (local && typeof req.headers['x-real-ip'] === 'string' && req.headers['x-real-ip']) || peer;
       const h = hub.connect({ send: (s) => { if (ws.readyState === 1 && ws.bufferedAmount < 262144) ws.send(s); }, close: (code, reason) => { try { ws.close(code, reason); } catch (e) { ws.terminate(); } } }, { ip });
       if (!h) return;
