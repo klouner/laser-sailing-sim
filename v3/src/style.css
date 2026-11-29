@@ -292,3 +292,53 @@ input[type=range]:disabled{opacity:.45}
 .wl-vec{font-size:12.5px;font-variant-numeric:tabular-nums}
 .wl-true{background:rgba(0,71,255,.92)}.wl-app{background:rgba(141,176,255,.94);color:#0b1020}.wl-vel{background:rgba(255,255,255,.94);color:#111}.wl-force{background:rgba(255,87,0,.94)}
 @media (max-width:600px){.wl{font-size:10.5px;padding:3px 5px}.wl-c{font-size:11px}}
+
+/* ---------- переход между версиями тренажёра ---------- */
+.vsw{display:inline-flex;gap:3px;margin-left:5px;vertical-align:baseline}
+.vsw a,.vsw b{display:inline-block;min-width:17px;padding:0 4px;border:1px solid var(--border);border-radius:3px;text-align:center;font-weight:500;line-height:15px;letter-spacing:0;text-decoration:none;color:#cfcfcf}
+.vsw b{background:#fff;border-color:#fff;color:#000}
+.vsw a:hover,.vsw a:focus-visible{border-color:#fff;color:#fff}
+.versions{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;padding:4px 6px 2px;font-size:11.5px;color:var(--muted)}
+.versions>span{flex-basis:100%;text-align:center;text-transform:uppercase;letter-spacing:.1em;font-size:10.5px}
+.versions a,.versions b{flex:1 1 0;min-width:0;padding:8px 6px;border:1px solid var(--border);border-radius:var(--r-sm);text-align:center;text-decoration:none;color:#e6e6e6;font-weight:500;line-height:1.25}
+.versions small{display:block;color:var(--muted);font-size:10px;font-weight:400}
+.versions b{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.55);color:#fff}
+.versions a:hover,.versions a:focus-visible{border-color:#fff;color:#fff}
+
+/* ---------- общая акватория: число лодок на воде, «говорить», заглушить всех ---------- */
+.net{position:absolute;left:310px;bottom:48px;z-index:5;display:flex;align-items:center;gap:8px}
+.net [hidden]{display:none}
+.net-talk,.net-mute{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--panel);border:1px solid var(--border);color:#fff;border-radius:999px;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.net-talk{height:40px;min-width:40px;padding:0 13px}
+.net-talk .ico{width:18px;height:18px}
+.net-key{font:600 11px/1 Inter,sans-serif;border:1px solid var(--border);border-radius:3px;padding:2px 5px;color:#cfcfcf}
+.net-talk:hover,.net-mute:hover{border-color:#fff}
+.net-talk.on{background:#ff3b30;border-color:#ff3b30}
+.net-talk.on .net-key{border-color:rgba(255,255,255,.7);color:#fff}
+.net-talk.wait{opacity:.6}
+.net-talk.denied{color:#ff8a80;border-color:#ff8a80}
+.net-mute{width:34px;height:34px;padding:0}
+.net-mute .ico{width:16px;height:16px}
+.net-mute .cross{display:none}
+.net-mute.on{color:#ff8a80;border-color:#ff8a80}
+.net-mute.on .wave{display:none}.net-mute.on .cross{display:inline}
+.net-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;font-size:13px;color:#d6d6d6}
+.net-row input{flex:0 1 150px;min-width:0;background:#1c1c1c;border:1px solid var(--border);border-radius:var(--r-sm);color:#fff;padding:7px 9px;font:500 13px Inter,sans-serif;outline:none}
+.net-row input:focus{border-color:#fff}
+.net-note{margin:10px 0 0;font-size:11.5px;line-height:1.45;color:var(--muted)}
+.net-note b{color:#e6e6e6;font-weight:600;font-variant-numeric:tabular-nums}
+/* подпись над чужой лодкой; пока посетитель говорит, она подсвечена */
+.wl-net{background:rgba(0,0,0,.62);font-size:11px;font-variant-numeric:tabular-nums}
+.wl-net.talk{background:#ff3b30}
+.wl-net.talk::before{content:"";display:inline-block;width:7px;height:7px;margin-right:5px;border-radius:50%;background:#fff;animation:net-talk .7s ease-in-out infinite alternate}
+@keyframes net-talk{from{opacity:.35}to{opacity:1}}
+/* в общей акватории ветер общий: ползунки ветра не двигаются */
+body.net-online #windFrom,body.net-online #windSpeed{opacity:.45}
+@media (max-width:900px), (pointer:coarse) and (max-width:1200px){
+  .net{left:auto;right:8px;bottom:auto;top:156px;flex-direction:column;align-items:flex-end;gap:8px}
+  .net-talk{width:52px;height:52px;padding:0}
+  .net-key{display:none}
+  .net-talk .ico{width:22px;height:22px}
+  #app:has(#trainbar:not([hidden])) #net{display:none}
+  #panel.open ~ #net{display:none}
+}

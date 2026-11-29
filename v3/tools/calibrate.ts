@@ -24,7 +24,11 @@ export const TARGET = {
   up12: [[40, 4.9], [46.5, 5.45], [50, 5.65], [55, 6.0], [60, 6.3]],           // скорость против ветра при 12 узлах: замер и расчёт совпали
   vmgUp: [[5, 2.3], [6, 2.67], [8, 3.27], [10, 3.62], [12, 3.73], [14, 3.78], [16, 3.8]],
   vmgDown: [[6, 2.95], [8, 3.82], [10, 4.55], [12, 5.2], [14, 5.92], [16, 6.72]],  // расчёт; замер с попутной волной при 12 узлах выше: 6,7
-  reach12: [[90, 6.5], [120, 7.3]],                                              // замер Binns при 12 узлах, на полных курсах с серфингом
+  // Замер Binns при 12 узлах, оцифрован с рис. 3 статьи Day (2014). На том рисунке масштаб по горизонтали и вертикали разный
+  // (44,6 и 52 точки на узел): без поправки галфвинд читается как 6,5 узла, с поправкой 7,36.
+  reach12: [[70, 6.76], [80, 7.13], [90, 7.36]],
+  // Полнее галфвинда замер шёл с попутной волной и серфингом, расчёт Day без волны даёт заметно меньше: только для справки
+  surf12: [[100, 7.69], [120, 8.15], [150, 7.34], [180, 6.68]],
 };
 if (typeof process !== 'undefined' && process.argv[1]?.endsWith('calibrate.ts')) {
   console.log('Корпус: ход, уз | замер, Н | модель, Н');
@@ -32,6 +36,7 @@ if (typeof process !== 'undefined' && process.argv[1]?.endsWith('calibrate.ts'))
   console.log('Против ветра, 12 уз: курс | данные | модель'); for (const [a, v] of TARGET.up12) console.log(f(a), f(v), f(steady(12, a)));
   console.log('Лавировка: ветер | VMG данные | модель (курс, ход)'); for (const [w, v] of TARGET.vmgUp) { const b = up(w); console.log(f(w), f(v), f(b.vmg), `(${b.a}°, ${b.v.toFixed(2)})`); }
   console.log('По ветру: ветер | VMG расчёт | модель (курс, ход)'); for (const [w, v] of TARGET.vmgDown) { const b = down(w); console.log(f(w), f(v), f(b.vmg), `(${b.a}°, ${b.v.toFixed(2)})`); }
-  console.log('Полные курсы, 12 уз: курс | замер | модель'); for (const [a, v] of TARGET.reach12) console.log(f(a), f(v), f(steady(12, a)));
+  console.log('Галфвинд, 12 уз: курс | замер | модель'); for (const [a, v] of TARGET.reach12) console.log(f(a), f(v), f(steady(12, a)));
+  console.log('Полные курсы, 12 уз, гладкая вода: курс | замер с серфингом | модель'); for (const [a, v] of TARGET.surf12) console.log(f(a), f(v), f(steady(12, a)));
   console.log('Сильный ветер: ветер | максимум хода (курс)'); for (const w of [16, 18, 20, 22, 25]) { const b = best(w, [90, 100, 110, 120, 130, 140, 150], (v) => v); console.log(f(w), f(b.vmg), `(${b.a}°)`); }
 }

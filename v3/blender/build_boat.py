@@ -386,7 +386,7 @@ meta_json = dict(
     floor=[[x, round(FZ(x), 4)] for x in (COCK[0], COCK[1])],
     deck=[[round(x, 3), round(deck_z(x, 0), 4), round(deck_z(x, min(hw(x), COCK[2] + .12)), 4), round(hw(x), 4)] for x in np.arange(XS, XB + .001, .09)],   # x, высота по оси, высота бортовой палубы, полуширина
     sail=dict(uv=SUV, x0=SAIL_X0, tackZ=TACK_Z, sleeve=SLV_W, luff=LUFF, leech=[pt(flat_pt(1, v)[:2]) for v in np.linspace(0, 1, 25)], foot=[pt(flat_pt(u, 0)[:2]) for u in np.linspace(0, 1, 13)]),
-    vangLength=round(VL, 4), boomAngle=round(BA, 4), mastTop=round(MTOP, 4), tillerLength=T_LEN, extLength=1.13, slot=SLOT, mastX=MAST_X)
+    vangLength=round(VL, 4), boomAngle=round(BA, 4), mastTop=round(MTOP, 4), tillerLength=T_LEN, extLength=1.13, slot=SLOT, mastX=MAST_X, boardRake=21.5)
 json.dump(meta_json, open(os.path.join(HERE, '..', 'public', 'models', 'boat.json'), 'w'))
 def export(name):
     p = os.path.join(OUT, name); bpy.ops.export_scene.gltf(filepath=p, export_format='GLB', export_yup=True, export_morph=True, export_morph_normal=True, export_animations=False); print(name, 'КБ:', os.path.getsize(p) // 1024)

@@ -10,24 +10,24 @@
 <meta name="description" content="Интерактивный 3D-тренажёр: ветер, парус, руль и курс швертбота класса Лазер.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=57">
+<link rel="stylesheet" href="style.css?v=58">
 <!-- Номер версии стоит у каждого модуля: после обновления сайта браузер не смешает новые файлы со старыми из кэша -->
 <script type="importmap">
 {
   "imports": {
     "three": "./vendor/three.module.min.js",
     "three/addons/controls/OrbitControls.js": "./vendor/OrbitControls.js",
-    "./js/analytics.js": "./js/analytics.js?v=57",
-    "./js/audio.js": "./js/audio.js?v=57",
-    "./js/boat.js": "./js/boat.js?v=57",
-    "./js/config.js": "./js/config.js?v=57",
-    "./js/course.js": "./js/course.js?v=57",
-    "./js/env.js": "./js/env.js?v=57",
-    "./js/hud.js": "./js/hud.js?v=57",
-    "./js/leaderboard.js": "./js/leaderboard.js?v=57",
-    "./js/lessons.js": "./js/lessons.js?v=57",
-    "./js/physics.js": "./js/physics.js?v=57",
-    "./js/scene.js": "./js/scene.js?v=57"
+    "./js/analytics.js": "./js/analytics.js?v=58",
+    "./js/audio.js": "./js/audio.js?v=58",
+    "./js/boat.js": "./js/boat.js?v=58",
+    "./js/config.js": "./js/config.js?v=58",
+    "./js/course.js": "./js/course.js?v=58",
+    "./js/env.js": "./js/env.js?v=58",
+    "./js/hud.js": "./js/hud.js?v=58",
+    "./js/leaderboard.js": "./js/leaderboard.js?v=58",
+    "./js/lessons.js": "./js/lessons.js?v=58",
+    "./js/physics.js": "./js/physics.js?v=58",
+    "./js/scene.js": "./js/scene.js?v=58"
   }
 }
 </script>
@@ -42,7 +42,7 @@
       <span class="logo">&gt;&gt;&gt;</span>
       <div>
         <div class="title">Лазер&nbsp;3D</div>
-        <div class="subtitle">Сила ветра · тренажёр</div>
+        <div class="subtitle">Сила ветра · версия<span class="vsw"><b aria-current="page" title="Вы здесь">1</b><a href="v2/" data-ver="2" title="Открыть версию 2">2</a><a href="v3/" data-ver="3" title="Открыть версию 3">3</a></span></div>
       </div>
     </div>
     <div id="status" class="status">
@@ -205,6 +205,12 @@
         </div>
       </details>
     </section>
+    <nav class="versions" aria-label="Версии тренажёра">
+      <span>Версии тренажёра</span>
+      <b aria-current="page">Версия 1<small>вы здесь</small></b>
+      <a href="v2/" data-ver="2">Версия 2<small>вторая</small></a>
+      <a href="v3/" data-ver="3">Версия 3<small>новая графика</small></a>
+    </nav>
     <footer class="foot">Мышь/палец: вращать камеру · колесо: зум · Space — пауза · R — сброс · C — камера<br>Тренажёр для учеников парусной школы <a href="https://silavetra.com" target="_blank" rel="noopener">«Сила ветра»</a></footer>
     <p class="privacy">Сайт собирает техническую статистику посещений: IP-адрес, устройство, время на сайте и пройденные уроки. <span id="ver"></span></p>
   </aside>
@@ -214,6 +220,11 @@
     <div class="hud-cap">Вид сверху: север вверху</div>
   </div>
 
+  <div id="vnote" class="vnote" role="status" hidden>
+    <div class="vnote-text"><b>Вышла версия 3</b>Новая графика: лодка, матрос и снасти в деталях.</div>
+    <a class="btn accent vnote-go" href="v3/" data-ver="3" data-via="note">Открыть</a>
+    <button class="vnote-x" type="button" aria-label="Закрыть">×</button>
+  </div>
   <div id="touch">
     <div class="t-actions">
       <button id="t-pause" class="t-btn" title="Пауза"><svg class="ico pause" viewBox="0 0 20 20"><path d="M7 4v12M13 4v12"/></svg><svg class="ico play" viewBox="0 0 20 20"><path d="M6 4l10 6-10 6z"/></svg></button>
@@ -263,6 +274,34 @@
 
   <div id="loading"><div class="spinner"></div><div>Готовим лодку</div></div>
 </div>
-<script type="module" src="js/main.js?v=57"></script>
+<script type="module" src="js/main.js?v=58"></script>
+<script>
+// Окошко «вышла версия 3» и отметка переходов между версиями. Закрытие запоминается; при заходе с utm_source=selftest окошко не показывается.
+(function () {
+  var FROM = 1, KEY = 'laser3d.v3note';
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest && e.target.closest('a[data-ver]'); if (!a) return;
+    try { window.__sim.stats.track('version', { from: FROM, to: +a.dataset.ver, via: a.dataset.via || 'link' }); } catch (err) {}
+  });
+  var el = document.getElementById('vnote'); if (!el) return;
+  var st = {}; try { st = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (err) {}
+  var save = function () { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (err) {} };
+  el.querySelector('.vnote-go').addEventListener('click', function () { st.closed = 1; save(); });
+  el.querySelector('.vnote-x').addEventListener('click', function () { el.hidden = true; st.closed = 1; save(); });
+  if (/[?&]utm_source=selftest(&|$)/.test(location.search) || st.closed || (st.shown || 0) >= 3) return;
+  var app = document.getElementById('app'), touch = document.getElementById('touch');
+  // на телефоне окошко стоит прямо над блоком управления и прячется вместе с ним, когда открыты настройки
+  function place() {
+    var mobile = !!touch && getComputedStyle(touch).display !== 'none', parent = mobile ? touch : app;
+    if (el.parentNode !== parent) parent.appendChild(el);
+    el.classList.toggle('in-touch', mobile);
+  }
+  setTimeout(function () {
+    place(); el.hidden = false; st.shown = (st.shown || 0) + 1; save();
+    window.addEventListener('resize', function () { if (!el.hidden) place(); });
+    setTimeout(function () { el.hidden = true; }, 30000);      // само уходит через полминуты, до трёх показов
+  }, 3500);
+})();
+</script>
 </body>
 </html>

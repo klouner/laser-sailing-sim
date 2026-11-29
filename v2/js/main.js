@@ -33,7 +33,7 @@ const LEVELS = {
   high: { maxDpr: Math.min(DEVICE_DPR, DENSE ? 2.5 : 2), minDpr: Math.min(DEVICE_DPR, DENSE ? 1.75 : 1), shadow: 2048, fx: 2 },
 };
 const LEVEL_NAME = { low: 'низкое', med: 'среднее', high: 'высокое' };
-const prefs = { quality: 'auto', fps: false, sound: true, sky: 'morning', fleet: true };
+const prefs = { quality: 'auto', fps: false, sound: true, volume: 60, sky: 'morning', fleet: true };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('laser3d2.view3') || '{}')); } catch (e) {}
 if (!LEVELS[prefs.quality]) prefs.quality = 'auto';
 const savePrefs = () => { try { localStorage.setItem('laser3d2.view3', JSON.stringify(prefs)); } catch (e) {} };
@@ -639,7 +639,11 @@ $('soundOn').checked = prefs.sound;
 // просто перестраиваются реже. Убрать их можно только галкой.
 function syncFleet() { fleet.setEnabled(prefs.fleet !== false); fleet.economy = QUALITY.fx < 1; $('showFleet').checked = prefs.fleet !== false; }
 $('showFleet').addEventListener('change', (e) => { prefs.fleet = e.target.checked; savePrefs(); syncFleet(); });
-$('soundOn').addEventListener('change', (e) => { prefs.sound = e.target.checked; savePrefs(); audio.setEnabled(prefs.sound); });
+$('soundOn').addEventListener('change', (e) => { prefs.sound = e.target.checked; savePrefs(); audio.setEnabled(prefs.sound); showVolume(); });
+// громкость: ползунок 0–100, звук идёт тихим фоном
+function showVolume() { const v = Math.max(0, Math.min(100, +prefs.volume || 0)); $('volume').value = v; $('volume').disabled = !prefs.sound; $('v-volume').textContent = v + '%'; audio.setVolume(v / 100); }
+$('volume').addEventListener('input', (e) => { prefs.volume = +e.target.value; savePrefs(); showVolume(); });
+showVolume();
 $('showFps').checked = prefs.fps;
 $('showFps').addEventListener('change', (e) => { prefs.fps = e.target.checked; savePrefs(); showFps(); });
 const tmpA = new V3(), tmpB = new V3(), tmpC = new V3();

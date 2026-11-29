@@ -3,7 +3,7 @@
 import { API, LEADERBOARD_URL, GFORM } from './config.js';
 import { VID, SID } from './analytics.js';
 
-const KEY = 'laser3d3.leaderboard.v300', NAME_KEY = 'laser3d.name';
+const KEY = 'laser3d3.leaderboard.v301', NAME_KEY = 'laser3d.name';
 const sortTrim = (list, n = 10) => (Array.isArray(list) ? list : []).filter(e => e && typeof e.time === 'number' && e.time > 20 && e.time < 3600).sort((a, b) => a.time - b.time).slice(0, n);
 const isBlob = /jsonblob\.com\/api\/jsonBlob\//.test(LEADERBOARD_URL);
 export const isShared = !!API || !!LEADERBOARD_URL || !!GFORM;

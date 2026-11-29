@@ -1,0 +1,17 @@
+{
+  "name": "laser-net",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Сервер общей акватории «Лазер 3D»: пересылает положения лодок и сигнализацию голосовой связи",
+  "type": "module",
+  "main": "server.js",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "NET_DEV=1 node server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

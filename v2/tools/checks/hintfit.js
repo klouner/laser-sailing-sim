@@ -11,7 +11,7 @@ const { chromium } = require('playwright');
     'Поворот с перекатом: матрос остаётся на старом борту и валит лодку на себя, пока нос проходит ветер.'];
   for (const [w, h] of [[320, 568], [360, 640], [390, 664]]) {
     const page = await (await browser.newContext({ viewport: { width: w, height: h }, hasTouch: true, isMobile: true })).newPage();
-    await page.route(/sh38\.ru/, r => r.abort()); await page.goto('http://localhost:8765/v2/?nointro', { waitUntil: 'load' }); await page.waitForTimeout(4000);
+    await page.route(/sh38\.ru/, r => r.abort()); await page.goto((process.env.BASE || 'http://localhost:8765/v2/') + '?nointro', { waitUntil: 'load' }); await page.waitForTimeout(4000);
     const r = await page.evaluate((hints) => { __sim.ctl.paused = true; const el = document.getElementById('hint'); return hints.map(t => { el.textContent = t; return (el.scrollHeight > el.clientHeight + 1 ? 'ОБРЕЗАНА ' : 'ок ') + t.length; }); }, hints);
     const tb = await page.evaluate(() => Math.round(document.getElementById('topbar').getBoundingClientRect().bottom));
     console.log(`${w}px: ${r.join(', ')} | низ верхней плашки с самой длинной: ${tb}px из ${h}`);

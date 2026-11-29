@@ -281,3 +281,33 @@ input[type=range]:disabled{opacity:.45}
 .lesson-group{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);margin:8px 0 2px}
 .lesson-group:first-child{margin-top:0}
 .privacy{color:#777;font-size:10.5px;text-align:center;line-height:1.4;margin:0;padding:2px 6px 4px}
+
+/* ---------- переход между версиями тренажёра ---------- */
+.vsw{display:inline-flex;gap:3px;margin-left:5px;vertical-align:baseline}
+.vsw a,.vsw b{display:inline-block;min-width:17px;padding:0 4px;border:1px solid var(--border);border-radius:3px;text-align:center;font-weight:500;line-height:15px;letter-spacing:0;text-decoration:none;color:#cfcfcf}
+.vsw b{background:#fff;border-color:#fff;color:#000}
+.vsw a:hover,.vsw a:focus-visible{border-color:#fff;color:#fff}
+.versions{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;padding:4px 6px 2px;font-size:11.5px;color:var(--muted)}
+.versions>span{flex-basis:100%;text-align:center;text-transform:uppercase;letter-spacing:.1em;font-size:10.5px}
+.versions a,.versions b{flex:1 1 0;min-width:0;padding:8px 6px;border:1px solid var(--border);border-radius:var(--r-sm);text-align:center;text-decoration:none;color:#e6e6e6;font-weight:500;line-height:1.25}
+.versions small{display:block;color:var(--muted);font-size:10px;font-weight:400}
+.versions b{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.55);color:#fff}
+.versions a:hover,.versions a:focus-visible{border-color:#fff;color:#fff}
+
+/* ---------- окошко «вышла версия 3»: на компьютере под логотипом, на телефоне над управлением ---------- */
+.vnote{position:absolute;left:16px;top:86px;z-index:5;width:250px;display:grid;grid-template-columns:1fr auto;gap:8px 10px;align-items:center;background:var(--panel);border:1px solid rgba(255,255,255,.45);border-radius:var(--radius);padding:10px 12px;animation:vnotein .35s ease-out}
+.vnote[hidden]{display:none}
+.vnote-text{grid-column:1 / -1;padding-right:22px;font-size:12px;line-height:1.35;color:#d6d6d6}
+.vnote-text b{display:block;color:#fff;font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;margin-bottom:2px}
+.vnote .btn{grid-column:1 / -1;flex:none;min-width:0;padding:8px 10px;text-align:center;text-decoration:none}
+.vnote-x{position:absolute;right:2px;top:2px;width:30px;height:30px;background:none;border:0;color:#bbb;font:400 20px/1 Inter,Arial,sans-serif;cursor:pointer;border-radius:4px}
+.vnote-x:hover,.vnote-x:focus-visible{color:#fff;background:rgba(255,255,255,.1)}
+#app:has(#trainbar:not([hidden])) .vnote{display:none}
+@keyframes vnotein{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.vnote{animation:none}}
+@media (min-width:901px) and (max-height:540px){.vnote:not(.in-touch){display:none}}
+.vnote.in-touch{left:8px;right:8px;top:auto;bottom:100%;width:auto;margin-bottom:6px;grid-template-columns:1fr auto;padding:7px 40px 7px 10px;pointer-events:auto}
+.vnote.in-touch .vnote-text{grid-column:1;padding-right:0;font-size:11.5px}
+.vnote.in-touch .vnote-text b{font-size:12px}
+.vnote.in-touch .btn{grid-column:2;padding:9px 12px;font-size:11px}
+.vnote.in-touch .vnote-x{top:50%;right:4px;transform:translateY(-50%);width:34px;height:34px}

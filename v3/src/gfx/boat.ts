@@ -4,14 +4,16 @@
 import * as B from './babylon.js';
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader';
 import '@babylonjs/loaders/glTF/2.0';
+import * as PHYS from '../physics/physics.ts';
 import { Rope } from './rope';
 import { sailTexture, stickerTexture, type SailMeta } from './sailTexture';
 import { createCrew, type Crew } from './crew';
 
-const DEG = Math.PI / 180;
+const DEG = Math.PI / 180, LIE_HEEL = 8, LIE_LIFT = 0.42;       // лежащая лодка: добавка к крену и подъём над водой
+const smoothstep = (x: number, a: number, b: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
-export interface BoatMeta {
+export interface BoatMeta { boardRake?: number;
   cockpit: { xBack: number; xFront: number; half: number; r: number; depth: number };
   floor: number[][]; deck: number[][]; sail: SailMeta & { x0: number; tackZ: number };
   vangLength: number; boomAngle: number; mastTop: number; tillerLength: number; extLength: number; slot: number[]; mastX: number;
@@ -27,6 +29,12 @@ export async function preloadBoats(scene: any, nLod: number): Promise<void> {
   const load = (data: Uint8Array) => LoadAssetContainerAsync(data, scene, { pluginExtension: '.glb' });
   pool.full.push(await load(full));
   if (lod) for (let i = 0; i < nLod; i++) pool.lod.push(await load(lod));
+}
+
+/** Ещё n облегчённых лодок в запас: в общей акватории число чужих лодок заранее неизвестно. */
+export async function preloadLod(scene: any, n = 1): Promise<void> {
+  const data = new Uint8Array(await (await fetch(URL_BASE + 'boat_lod.glb')).arrayBuffer());
+  for (let i = 0; i < n; i++) pool.lod.push(await LoadAssetContainerAsync(data, scene, { pluginExtension: '.glb' }));
 }
 
 // ---------- подводная часть: всё, что ниже воды у лодки, уходит в цвет толщи ----------
@@ -103,6 +111,7 @@ export function createBoat(world: any, env: any, opts: { player?: boolean; num?:
     const m = nodes.get(name); if (!m) continue;
     const mat = mats.get('decal').clone('decal' + name); mat.albedoTexture = stickerTexture(scene, mirror); mat.useAlphaFromAlbedoTexture = true; mat.alpha = 1;
     mat.transparencyMode = 2; mat.backFaceCulling = false; mat.zOffset = -2; m.material = mat;
+    if (player) try { new SinkPlugin(mat, env); } catch (e) { /* без подводного оттенка */ }
   }
 
   // ---- парус: две стороны со своей разметкой, формы общие ----
@@ -180,7 +189,7 @@ export function createBoat(world: any, env: any, opts: { player?: boolean; num?:
   const S = { msb: V(), travL: V(), travR: V(), travCleat: V(), bow: V(), cunnBlock: V(), cunnCleat: V(), outBlock: V(), outCleat: V(), bungeeDeck: V(), mastBase: V() };
   for (const k of ['msb', 'travL', 'travR', 'travCleat', 'bow', 'cunnBlock', 'cunnCleat', 'outBlock', 'outCleat', 'bungeeDeck'] as const) toHull(A[k], S[k]);
   toHull(node('mast_step'), S.mastBase);
-  const travRest = travBlock.position.clone(), boardRest = board.position.y, boomRest = boom.rotation.z, vangRest = vang.position.clone();
+  const travRest = travBlock.position.clone(), boardRest = board.position.clone(), boardRake = (meta.boardRake ?? 21.5) * DEG, boomRest = boom.rotation.z, vangRest = vang.position.clone();
   const shape = hullShape(meta), floorY = shape.FLOOR_Y;
   const GOOSE_H = toHull(node('anchor_gooseneck'), V()).y - S.mastBase.y;
 
@@ -192,7 +201,8 @@ export function createBoat(world: any, env: any, opts: { player?: boolean; num?:
   const sheetState = { slack: 0, ease: 0 };
   let flutter = 0, mastBend = 0.06, droop = 0, sailorOn = true, firstPerson = false, leeFlow = 1;
   const p0 = V(), p1 = V(), p2 = V(), tip = V(), pivotHull = V(), q = new B.Quaternion(), FROM = new B.Vector3(0, 0, -1), dirL = V();
-  const ctx: any = { boomRot: 0, mastBase: S.mastBase, BOOM_H: GOOSE_H, BOOM_L: 2.74, boardUp: 0, boardAft: meta.slot[0], pivotHull, blockTop: S.msb, boomBlockMid: V(), extLen: meta.extLength, ease: 0, slack: 0, swim: false };
+  const ctx: any = { boomRot: 0, mastBase: S.mastBase, BOOM_H: GOOSE_H, BOOM_L: 2.74, boardUp: 0, boardAft: meta.slot[0], pivotHull, blockTop: S.msb, boomBlockMid: V(), extLen: meta.extLength, ease: 0, slack: 0, swim: false,
+    goose: V(), boomEnd: V(), heel: 0, lift: 0, keelY: -0.16, halfBeam: 0.69, boardX: [meta.slot[0], meta.slot[1]], boardRake: Math.tan(boardRake), boardTopY: boardRest.y, rightClimb: (PHYS as any).RIGHT_CLIMB || 0 };
   const api: any = { holdPose: false, pose: crew ? crew.pose : {}, root, heelG, hull, rig, sea, MAST_H: meta.mastTop, BOOM_H: GOOSE_H, meta };
 
   function updateSail(out: any, dt: number, state: any) {
@@ -246,9 +256,19 @@ export function createBoat(world: any, env: any, opts: { player?: boolean; num?:
     sea.sf += ((hB - hS) / 3.4 - sea.sf) * kk; sea.ss += ((hR - hL) / 1.0 - sea.ss) * kk;
     if (player) env.setBoatPlane(fx, fz, sea.heave, sea.sf, sea.ss, 1);
     if (player) env.setBoatWash(out.capsized ? 0 : clamp((Math.abs(state.vf) - 0.4) / 3.2, 0, 1));
-    heelG.rotation.x = -state.heel * DEG - Math.atan(sea.ss) * 0.55;
-    hull.rotation.z = Math.atan(sea.sf) - Math.min(2.5, state.vf * 0.9) * DEG;         // на ходу лёгкий дифферент на корму
-    heelG.position.y = sea.heave;
+    // Лодка на боку плавает высоко: корпус пустой, мачта лежит на воде, шверт торчит над водой
+    const lie = state.capsized > 0 ? smoothstep(Math.abs(state.heel), 50, 84) : 0, heelVis = state.heel + Math.sign(state.heel) * LIE_HEEL * lie, lift = LIE_LIFT * lie;
+    heelG.rotation.x = -heelVis * DEG - Math.atan(sea.ss) * 0.55 * (1 - lie);
+    // Дифферент и высоту корпуса считает физика. Если она шла с волной (лодка игрока), волна уже внутри;
+    // лодкам, которые считаются без волны (соперники), уклон и высота воды добавляются здесь.
+    if (state.pitch !== undefined) {
+      const own = player || !!state.waveIn;                     // waveIn ставит сетевой режим, если чужая лодка прислала высоту вместе с волной
+      hull.rotation.z = (state.pitch * DEG + (own ? 0 : Math.atan(sea.sf))) * (1 - lie) + Math.atan(sea.sf) * lie;
+      heelG.position.y = (state.heave + (own ? 0 : sea.heave)) * (1 - lie) + sea.heave * lie + lift;
+    } else {
+      hull.rotation.z = Math.atan(sea.sf) - Math.min(2.5, state.vf * 0.9) * DEG;
+      heelG.position.y = sea.heave + lift;
+    }
 
     const rot = state.boom * DEG;
     rig.rotation.y = rot;                                                              // гик на правом борту при положительном угле
@@ -274,8 +294,9 @@ export function createBoat(world: any, env: any, opts: { player?: boolean; num?:
     sheetSags[0] = sheetSags[1] = 0.01 + 0.12 * sl; sheetSags[2] = 0; sheetSags[3] = 0.015 + 0.10 * sl; sheetSags[4] = 0.02 + 0.14 * sl; sheetSags[5] = 0.02 + 0.2 * sl;
     sheet.set(sheetPts, sheetSags, 0.0042);
 
+    // шверт скошен назад, как и колодец: поднимается вдоль своей оси, вверх и вперёд, и в щели палубы не гуляет
     const boardUp = (1 - state.board) * 0.5;
-    board.position.y = boardRest + boardUp;
+    board.position.set(boardRest.x + boardUp * Math.sin(boardRake), boardRest.y + boardUp * Math.cos(boardRake), boardRest.z);
     if (bungee) { toHull(A.boardTop, bungeePts[0]); bungeePts[1].copyFrom(S.bungeeDeck); bungeePts[2].copyFrom(S.bow); bungee.set(bungeePts, null, 0.003); }
     if (cunn) {
       toHull(A.cunnBase, cunnPts[0]); toHull(A.tack, cunnPts[1]); cunnPts[2].copyFrom(S.cunnBlock); cunnPts[3].copyFrom(S.cunnCleat);
@@ -295,6 +316,7 @@ export function createBoat(world: any, env: any, opts: { player?: boolean; num?:
     if (crew) crew.setVisible(show, firstPerson);
     if (hand) hand.mesh.setEnabled(show && !lying);
     if (show && crew) {
+      ctx.heel = heelVis; ctx.lift = lift; ctx.goose.set(S.mastBase.x, S.mastBase.y + GOOSE_H, S.mastBase.z); toHull(A.boomAft, ctx.boomEnd);
       ctx.boomRot = rot; ctx.boardUp = boardUp; ctx.ease = sheetState.ease; ctx.slack = sheetState.slack; ctx.swim = !!ctl.swimBow && lying && !state.righting;
       rig.computeWorldMatrix(true); toHull(A.boomFwd, p2); ctx.boomBlockMid.set(p2.x - S.mastBase.x, p2.y - S.mastBase.y, p2.z - S.mastBase.z); ctx.boomRot = 0;      // точка уже в осях лодки: поворот учтён
       const r = crew.update(state, api.holdPose ? 0 : dt, out, ctx);
@@ -319,11 +341,16 @@ export function createBoat(world: any, env: any, opts: { player?: boolean; num?:
 
   const eyeTmp = new B.Vector3(-0.5, 1.0, 0.4);
   api.update = update;
+  // сменить номер на парусе: в общей акватории номер выдаёт сервер, а чужая лодка может достаться другому посетителю
+  api.setNumber = (num: string, bow?: string) => {
+    for (const [m, port] of [[sail, true], [sailB, false]] as const) { const old = m.material.albedoTexture; m.material.albedoTexture = sailTexture(scene, meta.sail, port, { ...opts, num, bow: bow ?? opts.bow }); if (old) old.dispose(); }
+  };
   api.setSailor = (v: boolean) => { sailorOn = v; };
   api.setHead = (v: boolean) => { firstPerson = !v; };
   // положение глаз матроса в осях лодки и перевод из осей лодки в мир
   api.eyeLocal = (v: any) => (crew && crew.ready ? crew.eye(v) : v.copyFrom(eyeTmp));
   api.toWorld = (v: any, out: any) => B.Vector3.TransformCoordinatesToRef(v, hull.computeWorldMatrix(true), out);
   api.deckY = () => S.mastBase.y;
+  api.dbg = { ctx, tip, pivotHull, get crew() { return crew; } };      // для проверок: суставы матроса и точки удлинителя в осях лодки
   return api;
 }

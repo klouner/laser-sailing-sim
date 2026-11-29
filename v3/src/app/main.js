@@ -14,6 +14,8 @@ import { createAudio } from './audio.js';
 import { targetSpeed } from '../physics/polar';
 import { createScenery } from '../gfx/scenery.js';
 import { createFleet } from './fleet.js';
+import { createNet } from '../net/index';
+import { NET } from './config.js';
 
 const DEG = Math.PI / 180;
 const $ = (id) => document.getElementById(id);
@@ -33,7 +35,7 @@ const LEVELS = {
   high: { maxDpr: Math.min(DEVICE_DPR, DENSE ? 2.5 : 2), minDpr: Math.min(DEVICE_DPR, DENSE ? 1.75 : 1), shadow: 2048, fx: 2 },
 };
 const LEVEL_NAME = { low: 'низкое', med: 'среднее', high: 'высокое' };
-const prefs = { quality: 'auto', fps: false, sound: true, sky: 'morning', fleet: true };
+const prefs = { quality: 'auto', fps: false, sound: true, volume: 60, sky: 'morning', fleet: true };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('laser3d3.view') || '{}')); } catch (e) {}
 if (!LEVELS[prefs.quality]) prefs.quality = 'auto';
 const savePrefs = () => { try { localStorage.setItem('laser3d3.view', JSON.stringify(prefs)); } catch (e) {} };
@@ -79,6 +81,8 @@ arrows.force.labelAt = 1.0; arrows.force.labelLift = 0.3;
 
 const course = createCourse(world, env);
 const fleet = createFleet(world, env);
+// общая акватория: в свободном плавании на воде другие посетители, автоматические соперники на это время убраны
+const net = createNet({ url: NET && NET.url, world, env, labels, boat, isTouch, toast: (a, b, c) => toast(a, b, c), changed: () => syncFleet() });
 course.showCourse(true);                      // знаки и судейский катер стоят на воде всегда: акватория живая
 const lessons = createLessonRunner();
 
@@ -93,6 +97,7 @@ $('showLabels').checked = show.labels;
 let camMode = 'chase';
 const keys = {};
 let autopilot = null; // { target }
+let wasDive = false, lastDive = -99;
 let holdTarget = null; // курс, который матрос держит при отпущенном руле
 const drawMinimap = createMinimap($('minimap'));
 
@@ -136,9 +141,11 @@ $('btn-pause').addEventListener('click', togglePause);
 $('btn-reset').addEventListener('click', reset);
 $('rollTack').addEventListener('change', (e) => { ctl.rollTack = e.target.checked; });
 // Ручная откренка: матрос пересаживается по команде ученика, клавиши Q (на левый борт) и E (на правый)
-function setAutoHike(v) { ctl.autoHike = v; $('autoHike').checked = v; $('crew-row').style.display = v ? 'none' : ''; if (!v) { ctl.crew = clamp(state.crewY / BOAT.crewYMax, -1, 1); $('crew').value = Math.round(ctl.crew * 100); } }
+function setAutoHike(v) { ctl.autoHike = v; $('autoHike').checked = v; $('crew-row').style.display = $('crewx-row').style.display = v ? 'none' : ''; ctl.crewFore = 0; $('crewFore').value = 0; if (!v) { ctl.crew = clamp(state.crewY / BOAT.crewYMax, -1, 1); $('crew').value = Math.round(ctl.crew * 100); } }
 $('autoHike').addEventListener('change', (e) => setAutoHike(e.target.checked));
 $('crew').addEventListener('input', (e) => { ctl.crew = +e.target.value / 100; });
+// Посадка вдоль лодки: от неё зависят дифферент и ход. Ноль оставляет выбор матросу
+$('crewFore').addEventListener('input', (e) => { ctl.crewFore = +e.target.value / 100; });
 $('autoRight').addEventListener('change', (e) => { ctl.autoRight = e.target.checked; });
 $('btn-bow').addEventListener('click', () => { if (state.capsized && !state.righting) ctl.swimBow = !ctl.swimBow; });
 $('btn-tack').addEventListener('click', () => {
@@ -300,6 +307,10 @@ function handleKeys(dt) {
     ui.rudder.value = Math.round(ctl.rudder);
   }
   if (left || right || padActive || autopilot || document.activeElement === ui.rudder || ctl.lockHeading || state.capsized) holdTarget = null;
+  if (keys.KeyZ || keys.KeyX) {
+    if (ctl.autoHike !== false) setAutoHike(false);
+    ctl.crewFore = clamp((ctl.crewFore || 0) + (keys.KeyX ? 1 : -1) * 1.1 * dt, -1, 1); if (Math.abs(ctl.crewFore) < 0.02) ctl.crewFore = keys.KeyX ? 0.02 : -0.02; $('crewFore').value = Math.round(ctl.crewFore * 100);
+  }
   if (keys.KeyQ || keys.KeyE) {
     if (ctl.autoHike !== false) setAutoHike(false);
     ctl.crew = clamp(ctl.crew + (keys.KeyE ? 1 : -1) * 1.3 * dt, -1, 1); $('crew').value = Math.round(ctl.crew * 100);
@@ -421,6 +432,9 @@ let wasCapsized = false;
 function updateTraining(out, dt, t) {
   if (out.capsized && !wasCapsized) { audio.splash(); toast('ОВЕРКИЛЬ', true, 2500); if (mode === 'lesson' && lessons.run.status === 'running' && !lessons.run.lesson.allowCapsize) { lessons.run.status = 'failed'; stats.track('lesson', { id: lessons.run.lesson.id, result: 'failed', why: 'capsize' }); lessons.run.fail = 'Оверкиль: крен стал критическим. В порыве травите шкот и приводитесь, откренивайте заранее.'; tb.bar.classList.add('fail'); tb.note.textContent = lessons.run.fail; } }
   wasCapsized = !!out.capsized;
+  // нос зарылся в волну: всплеск и подсказка, не чаще раза в несколько секунд
+  if (out.nosedive > 0.5 && !wasDive && state.time - lastDive > 6) { lastDive = state.time; audio.splash(); toast('Нос зарылся в волну: сядьте ближе к корме', false, 3200); }
+  wasDive = out.nosedive > 0.5;
   if (wasCapsized !== capUI) { capUI = wasCapsized; $('btn-bow').hidden = !capUI; $('btn-tack').textContent = capUI ? 'Встать на шверт' : 'Оверштаг'; $('btn-tack').classList.toggle('accent', capUI); $('t-tack').querySelector('.tx').textContent = capUI ? 'На шверт' : 'Оверштаг'; if (!capUI) ctl.swimBow = false; }
   $('btn-bow').classList.toggle('on', !!ctl.swimBow);
   if (mode === 'race') {
@@ -511,6 +525,7 @@ function updateUI(out, dt) {
   if ($('autoRight').checked !== (ctl.autoRight !== false)) $('autoRight').checked = ctl.autoRight !== false;
   if ($('rollTack').checked !== (ctl.rollTack !== false)) $('rollTack').checked = ctl.rollTack !== false;
   if ($('autoHike').checked !== (ctl.autoHike !== false)) setAutoHike(ctl.autoHike !== false);
+  if (ctl.autoHike === false) setText('v-crewx', !ctl.crewFore ? 'сам' : state.crewX > -0.35 ? 'у шверта' : state.crewX < -0.85 ? 'у кормы' : 'в середине');
   if (ctl.autoHike === false) { const y = state.crewY, a = Math.abs(y); setText('v-crew', a < 0.12 ? 'в центре' : `${a > 0.75 ? 'висит за бортом' : a > 0.45 ? 'на борту' : 'у борта'}, ${y > 0 ? 'правый' : 'левый'}`); }
   if (mode === 'lesson' && +ui.windSpeed.value !== ctl.windSpeed) ui.windSpeed.value = ctl.windSpeed;
   for (const id of trimIds) {
@@ -648,9 +663,13 @@ $('sky-seg').addEventListener('click', (e) => { const k = e.target.dataset && e.
 $('soundOn').checked = prefs.sound;
 // Соперники видны на любом качестве и не пропадают, когда оно снижается само: на низком их парус, снасти и матрос
 // просто перестраиваются реже. Убрать их можно только галкой.
-function syncFleet() { fleet.setEnabled(prefs.fleet !== false); fleet.economy = QUALITY.fx < 1; $('showFleet').checked = prefs.fleet !== false; }
+function syncFleet() { fleet.setEnabled(prefs.fleet !== false && !net.online); fleet.economy = QUALITY.fx < 1; $('showFleet').checked = prefs.fleet !== false; }
 $('showFleet').addEventListener('change', (e) => { prefs.fleet = e.target.checked; savePrefs(); syncFleet(); });
-$('soundOn').addEventListener('change', (e) => { prefs.sound = e.target.checked; savePrefs(); audio.setEnabled(prefs.sound); });
+$('soundOn').addEventListener('change', (e) => { prefs.sound = e.target.checked; savePrefs(); audio.setEnabled(prefs.sound); showVolume(); });
+// громкость: ползунок 0–100, звук идёт тихим фоном
+function showVolume() { const v = Math.max(0, Math.min(100, +prefs.volume || 0)); $('volume').value = v; $('volume').disabled = !prefs.sound; $('v-volume').textContent = v + '%'; audio.setVolume(v / 100); }
+$('volume').addEventListener('input', (e) => { prefs.volume = +e.target.value; savePrefs(); showVolume(); });
+showVolume();
 $('showFps').checked = prefs.fps;
 $('showFps').addEventListener('change', (e) => { prefs.fps = e.target.checked; savePrefs(); showFps(); });
 const tmpA = new V3(), tmpB = new V3(), tmpC = new V3();
@@ -661,6 +680,7 @@ function simulate(dt) {
   t += dt;
   handleKeys(dt);
   updateCompass(dt);
+  net.update(dt, t, mode === 'free', state, ctl, true);
 
   // автопилот (оверштаг / фордевинд)
   if (autopilot) {
@@ -695,6 +715,7 @@ function simulate(dt) {
   scenery.update(t, dt, state.x, state.z);
   fleet.update(dt, t, ctl.windFrom, ctl.windSpeed, course.race, ctl.paused, state, course.group.visible ? course.obstacle : null);
   if (course.hit) { course.hit = false; audio.thud(2.2); toast('Навал на судейский катер' + (course.race.active ? ': это нарушение, штрафной оборот' : ''), false, 3200); }
+  if (net.contact) { state.vf *= 0.8; audio.thud(1.6); toast(`Касание с лодкой ${net.contact}`, false, 3200); }
   if (fleet.contact) { state.vf *= 0.8; audio.thud(1.6); toast(`Касание с лодкой ${fleet.contact}` + (course.race.active ? ': по правилам это штрафной оборот' : ''), false, 3200); }
   return out;
 }
@@ -736,7 +757,7 @@ function frame() {
   if (hudVisible && mapAcc >= 0.05) { mapAcc = 0; drawMinimap(state, out, ctl, show, course.group.visible ? { marks: [{ ...course.marks.W, color: '#ff5700', active: course.race.phase === 'leg1' }, { ...course.marks.G1, color: '#ff5700', active: course.race.phase === 'leg2' }, { ...course.marks.G2, color: '#17337f', active: course.race.phase === 'leg2' }] } : null); }
   // сцена: вода, небо, свет стоят вокруг камеры и лодки
   const ov = course.overlay(), ringOn = camMode !== 'cockpit';
-  world.update(env, { dt, paused: ctl.paused, x: state.x, z: state.z, fx: out.fx, fz: out.fz, speed: state.vf, capsized: !!out.capsized, wake2: fleet.wake,
+  world.update(env, { dt, paused: ctl.paused, x: state.x, z: state.z, fx: out.fx, fz: out.fz, speed: state.vf, capsized: !!out.capsized, wake2: fleet.wake || net.wake,
     windFrom: out.windFrom, windKn: out.windKn, compass: 1, noGo: show.noGo, arrow: true, marks: ov.rings, line: ov.line });
   // подписи у компасного кольца
   const ly = boat.sea.heave + 0.12, R = 3.6;
@@ -749,10 +770,15 @@ function frame() {
   occ.length = 0;
   if (course.group.visible) { const o = course.obstacle; occ.push({ x: o.x, z: o.z, heading: o.heading, hl: 4.0, hw: 1.3, y0: -1, y1: 2.6 }); }
   if (fleet.enabled) for (const b of fleet.boats) occ.push({ x: b.state.x, z: b.state.z, heading: b.state.heading, hl: 2.2, hw: 0.75, y0: -1, y1: 1.1 });
+  net.occluders(occ);
   labels.update();
 }
 
 showQuality(); showFps(); showSky(); world.setEffects(QUALITY.fx, QUALITY.shadow); syncFleet();
-{ const v = new URL(import.meta.url).searchParams.get('v'); if (v) $('ver').textContent = 'Версия ' + v + '.'; }
+// номер сборки подставляет Vite (define в vite.config.ts): у собранных файлов нет ?v= в адресе
+/* global __BUILD__ */
+// переход на другую версию тренажёра отмечается в статистике
+document.addEventListener('click', (e) => { const a = e.target.closest && e.target.closest('a[data-ver]'); if (a) stats.track('version', { from: 3, to: +a.dataset.ver, via: 'link' }); });
+$('ver').textContent = 'Версия 3, сборка ' + (typeof __BUILD__ !== 'undefined' ? __BUILD__ : '?') + '.';
 frame();
 requestAnimationFrame(() => $('loading').classList.add('hide'));

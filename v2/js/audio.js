@@ -1,12 +1,16 @@
 // Звук лодки. Всё синтезируется на лету из шума и пары генераторов: файлов нет.
 // Браузер разрешает звук только после действия пользователя, поэтому start() зовётся из обработчика касания или клавиши.
+// Звук задуман тихим фоном: включается плавно за 2–3 секунды, общая громкость задаётся ползунком в настройках.
+// Шум ветра и воды идёт через шину amb, гудки и удары через шину fx: на малой громкости сигналы остаются различимы.
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const FULL = 0.55;        // усиление на полной громкости
+export const DEFAULT_VOLUME = 0.6;   // положение ползунка по умолчанию: фон примерно втрое тише полной громкости
 
 export function createAudio() {
-  let ctx = null, master = null, enabled = true, level = 0;
+  let ctx = null, master = null, fx = null, enabled = true, level = 0, volume = DEFAULT_VOLUME;
   const N = {};                       // узлы графа
-  const st = { flog: 0, lap: 0, sheetAcc: 0, lastSheet: null, lastSlam: 0, slamWas: 0, t: 0 };
+  const st = { flog: 0, lap: 0, sheetAcc: 0, lastSheet: null, lastSlam: 0, slamWas: 0, t: 0, wall: performance.now() };
 
   function noiseBuffer(sec) {
     const len = Math.floor(ctx.sampleRate * sec), buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
@@ -26,6 +30,7 @@ export function createAudio() {
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     try { ctx = new AC(); } catch (e) { ctx = null; return; }
     master = ctx.createGain(); master.gain.value = 0; master.connect(ctx.destination);
+    fx = ctx.createGain(); fx.gain.value = 0; fx.connect(ctx.destination);
     N.buf = noiseBuffer(2.5);
     N.wind = band(N.buf, 'bandpass', 420, 0.5, 0);        // ветер в ушах
     N.rig = band(N.buf, 'bandpass', 2100, 9, 0.7);        // свист в такелаже в свежий ветер
@@ -43,7 +48,7 @@ export function createAudio() {
     const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = 0.6;
     const g = ctx.createGain(), t = ctx.currentTime;
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
-    src.connect(f); f.connect(g); g.connect(master); src.start(t, Math.random() * 2, dur + 0.05);
+    src.connect(f); f.connect(g); g.connect(fx); src.start(t, Math.random() * 2, dur + 0.05);
   }
   // удар гика: глухой низкий стук и щелчок
   function thud(strength) {
@@ -52,7 +57,7 @@ export function createAudio() {
     const o = ctx.createOscillator(), g = ctx.createGain();
     o.type = 'sine'; o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(52, t + 0.14);
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.75 * k, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0008, t + 0.3);
-    o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.35);
+    o.connect(g); g.connect(fx); o.start(t); o.stop(t + 0.35);
     burst(1800, 0.09, 0.3 * k, 'bandpass');
   }
   // щелчок храповика блока при выборе шкота
@@ -64,16 +69,21 @@ export function createAudio() {
     f.type = 'lowpass'; f.frequency.value = 1500; f.Q.value = 0.7;
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.5, t + 0.03); g.gain.setValueAtTime(0.5, t + dur - 0.08); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
     for (const hz of [311, 392]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = hz; o.connect(f); o.start(t); o.stop(t + dur + 0.05); }
-    f.connect(g); g.connect(master);
+    f.connect(g); g.connect(fx);
   }
   function splash() { burst(900, 0.9, 0.55); burst(2600, 0.5, 0.2, 'bandpass'); }
 
   // s: { aws — вымпельный ветер, м/с; speed — ход, м/с; luff — 0..1; sheet — текущий угол шкота; slam — волна над носом, м; paused }
   function update(dt, s) {
+    // время берётся настоящее, а не шаг модели: при низкой частоте кадров звук нарастает так же
+    const now = performance.now(), real = Math.min(1, Math.max(0, (now - st.wall) / 1000)); st.wall = now;
     if (!ctx) return;
     const want = enabled && !s.paused && !document.hidden ? 1 : 0;
-    level += (want - level) * Math.min(1, dt * 4);
-    set(master.gain, 0.55 * level, 0.1);
+    // включение плавное: около 2,5 секунды до полной громкости; выключение быстрое
+    if (want > level) level = Math.min(want, level + real / 2.5); else level += (want - level) * Math.min(1, real * 4);
+    const ease = level * level * (3 - 2 * level);
+    set(master.gain, FULL * volume * volume * ease, 0.1);      // фон: квадрат положения ползунка
+    set(fx.gain, FULL * volume * ease, 0.1);                   // сигналы: линейно, на тихом фоне они заметнее
     if (ctx.state !== 'running') return;
     st.t += dt;
     const w = clamp(s.aws / 14, 0, 1.3), sp = Math.abs(s.speed);
@@ -103,5 +113,8 @@ export function createAudio() {
     st.slamWas = s.slam;
   }
   function setEnabled(v) { enabled = v; if (v) start(); }
-  return { start, update, thud, splash, horn, setEnabled, get running() { return !!ctx && ctx.state === 'running'; } };
+  function setVolume(v) { volume = clamp(+v || 0, 0, 1); }
+  return { start, update, thud, splash, horn, setEnabled, setVolume, get volume() { return volume; }, get running() { return !!ctx && ctx.state === 'running'; },
+    // для проверок: текущее усиление шин фона и сигналов
+    get gains() { return ctx ? { amb: master.gain.value, fx: fx.gain.value, level } : null; } };
 }

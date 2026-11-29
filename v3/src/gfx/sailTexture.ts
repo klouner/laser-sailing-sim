@@ -29,8 +29,10 @@ export function sailTexture(scene: any, S: SailMeta, port: boolean, o: SailOpts 
   for (let i = S.foot.length - 1; i >= 0; i--) g.lineTo(X(S.foot[i][0]), Y(S.foot[i][1] - 0.01));
   g.closePath(); g.clip();
   // полотнища: через одно чуть темнее, как ткань с разным направлением нити
-  const mid = 0.5, pm = leechAt(mid), fan = (cx: number, cy: number, a0: number, a1: number, n: number, lo: number, hi: number) => {
-    g.save(); g.beginPath(); g.rect(0, Y(hi), W, Y(lo) - Y(hi)); g.clip();
+  const mid = 0.5, pm = leechAt(mid), pl = [pm[0] + sx * 4, pm[1] + sy * 4], pr = [pm[0] - sx * 2, pm[1] - sy * 2];   // шов вдоль средней латы
+  const fan = (cx: number, cy: number, a0: number, a1: number, n: number, upper: boolean) => {
+    const far = upper ? 20 : -20;
+    g.save(); g.beginPath(); g.moveTo(X(pl[0]), Y(pl[1])); g.lineTo(X(pr[0]), Y(pr[1])); g.lineTo(X(pr[0]), Y(pr[1] + far)); g.lineTo(X(pl[0]), Y(pl[1] + far)); g.closePath(); g.clip();
     for (let k = 0; k < n; k++) {
       const a = a0 + (a1 - a0) * k / n, b = a0 + (a1 - a0) * (k + 1) / n, R = 9;
       if (k % 2 === 0) { g.fillStyle = 'rgba(40,48,60,0.035)'; g.beginPath(); g.moveTo(X(cx), Y(cy)); g.lineTo(X(cx + Math.cos(a) * R), Y(cy + Math.sin(a) * R)); g.lineTo(X(cx + Math.cos(b) * R), Y(cy + Math.sin(b) * R)); g.closePath(); g.fill(); }
@@ -38,13 +40,13 @@ export function sailTexture(scene: any, S: SailMeta, port: boolean, o: SailOpts 
     }
     g.restore();
   };
-  fan(clew[0], clew[1], Math.PI * 0.52, Math.PI * 1.0, 6, y0, pm[1]);       // от шкотового угла к мачте, ниже средней латы
-  fan(head[0] - 0.05, head[1] + 0.05, -Math.PI * 0.52, -Math.PI * 0.33, 4, pm[1], y0 + h);   // от фалового угла вниз
-  g.strokeStyle = 'rgba(60,66,74,0.4)'; g.lineWidth = 2.6 * res; line([S.sleeve, pm[1]], pm);
+  fan(clew[0], clew[1], Math.PI * 0.52, Math.PI * 1.0, 6, false);       // от шкотового угла к мачте, ниже средней латы
+  fan(head[0] - 0.05, head[1] + 0.05, -Math.PI * 0.52, -Math.PI * 0.33, 4, true);   // от фалового угла вниз
+  g.strokeStyle = 'rgba(60,66,74,0.4)'; g.lineWidth = 2.6 * res; line(pl, pm);
   // усиления углов: слои ткани дугами
-  for (const [cx, cy, R] of [[S.sleeve, 0, 0.42], [clew[0], clew[1], 0.55], [head[0] - 0.1, head[1], 0.6]]) for (let k = 1; k <= 3; k++) {
+  for (const [cx, cy, R] of [[S.sleeve, 0, 0.30], [clew[0], clew[1], 0.40], [head[0] - 0.1, head[1], 0.42]]) for (let k = 2; k <= 3; k++) {
     g.fillStyle = 'rgba(70,78,90,0.045)'; g.beginPath(); g.ellipse(X(cx), Y(cy), R * k / 3 * px, R * k / 3 * py, 0, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = 'rgba(60,66,74,0.3)'; g.lineWidth = 2 * res; g.beginPath(); g.ellipse(X(cx), Y(cy), R * k / 3 * px, R * k / 3 * py, 0, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = 'rgba(60,66,74,0.22)'; g.lineWidth = 2 * res; g.beginPath(); g.ellipse(X(cx), Y(cy), R * k / 3 * px, R * k / 3 * py, 0, 0, Math.PI * 2); g.stroke();
   }
   // три латы в карманах: 600, 750 и 400 мм
   for (const [v, len] of [[0.25, 0.60], [0.5, 0.75], [0.75, 0.40]]) {
@@ -53,8 +55,13 @@ export function sailTexture(scene: any, S: SailMeta, port: boolean, o: SailOpts 
     g.strokeStyle = 'rgba(226,228,231,0.95)'; g.lineWidth = 0.034 * px; line(a, b);
   }
   // окно у мачты
-  { const wx = S.sleeve + 0.42, wy = 0.20; g.fillStyle = 'rgba(112,150,186,0.86)'; g.strokeStyle = 'rgba(50,60,72,0.65)'; g.lineWidth = 3 * res;
-    g.beginPath(); g.moveTo(X(wx), Y(wy)); g.lineTo(X(wx + 0.74), Y(wy + 0.06)); g.lineTo(X(wx + 0.74), Y(wy + 0.30)); g.lineTo(X(wx), Y(wy + 0.52)); g.closePath(); g.fill(); g.stroke(); }
+  // вдоль нижней шкаторины: точка на расстоянии a от галсового угла и на высоте b над шкаториной
+  const tack = S.foot[0], fx = clew[0] - tack[0], fy = clew[1] - tack[1], fl = Math.hypot(fx, fy), tx = fx / fl, ty = fy / fl;
+  const footY = (x: number) => { let i = 0; while (i < S.foot.length - 2 && S.foot[i + 1][0] < x) i++; const a = S.foot[i], b = S.foot[i + 1]; return a[1] + (b[1] - a[1]) * Math.min(1, Math.max(0, (x - a[0]) / (b[0] - a[0]))); };
+  const onFoot = (a: number, b: number) => { const x = tack[0] + tx * a; return [x - ty * b, footY(x) + tx * b]; };
+  { g.fillStyle = 'rgba(112,150,186,0.86)'; g.strokeStyle = 'rgba(50,60,72,0.65)'; g.lineWidth = 3 * res; g.beginPath();
+    [[0.40, 0.34], [1.14, 0.34], [1.14, 0.58], [0.40, 0.82]].forEach(([a, b], i) => { const p = onFoot(a, b); if (i) g.lineTo(X(p[0]), Y(p[1])); else g.moveTo(X(p[0]), Y(p[1])); });
+    g.closePath(); g.fill(); g.stroke(); }
   // задняя и нижняя шкаторины подшиты
   g.strokeStyle = 'rgba(60,66,74,0.35)'; g.lineWidth = 0.022 * px; g.beginPath();
   for (let i = 0; i < S.leech.length; i++) g.lineTo(X(S.leech[i][0] - 0.012), Y(S.leech[i][1])); g.stroke();
@@ -78,10 +85,10 @@ export function sailTexture(scene: any, S: SailMeta, port: boolean, o: SailOpts 
   ];
   for (const r of rows) {
     const own = (r.side === 'P') === port, p = along(r.v, r.d);
-    row(p[0], p[1], 0.30, r.parts, { rot: ang, flip: r.side === 'S', alpha: own ? 1 : 0.16, squeeze: 0.74 });
+    row(p[0], p[1], 0.30, r.parts, { rot: ang, flip: r.side === 'S', alpha: own ? 1 : 0.08, squeeze: 0.74 });
   }
   // школа вдоль нижней шкаторины и прокатный номер у топа
-  row(S.sleeve + 1.30, 0.07, 0.15, [['>>> ', '#0047ff'], ['СИЛА ВЕТРА', '#101214']], { flip: !port, font: 'italic 700', squeeze: 0.95 });
+  { const p = onFoot(1.22, 0.15); row(p[0], p[1], 0.125, [['>>> ', '#0047ff'], ['СИЛА ВЕТРА', '#101214']], { rot: Math.atan2(-ty * py, tx * px), flip: !port, font: 'italic 700', squeeze: 0.95 }); }
   { const p = [S.sleeve + 0.22, S.luff - 0.62]; g.strokeStyle = DARK; g.lineWidth = 6 * res; g.beginPath(); g.ellipse(X(p[0]), Y(p[1]), 0.13 * px, 0.13 * py, 0, 0, Math.PI * 2); g.stroke();
     row(p[0], p[1], 0.14, [[o.bow || '5', DARK]], { flip: !port, font: '600', squeeze: 1 }); }
   g.restore();

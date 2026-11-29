@@ -1,0 +1,33 @@
+# Сервер общей акватории «Лазер 3D». Установка описана в README.md.
+[Unit]
+Description=Laser 3D: shared water relay
+After=network.target
+
+[Service]
+Type=simple
+User=laser-net
+Group=laser-net
+WorkingDirectory=/opt/laser-net
+Environment=NODE_ENV=production
+Environment=NET_PORT=8788
+Environment=NET_HOST=127.0.0.1
+Environment=NET_ORIGINS=https://klouner.github.io
+# секрет TURN и адреса STUN/TURN: файл с правами 600, в репозиторий не кладётся; без файла голос работает только в одной локальной сети
+EnvironmentFile=-/etc/laser-net.env
+ExecStart=/usr/bin/node /opt/laser-net/server.js
+Restart=always
+RestartSec=3
+# сервису не нужны ни запись на диск, ни лишние права
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6
+MemoryMax=200M
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target

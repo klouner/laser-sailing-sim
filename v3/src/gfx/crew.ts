@@ -7,7 +7,7 @@ import type { P3 } from './rope';
 
 export interface CrewResult { extTip: P3; sheetEnd: P3; sheetSag: number }
 export interface Crew {
-  ready: boolean; pose: object;
+  ready: boolean; pose: object; joints: object;
   update(state: any, dt: number, out: any, ctx: any): CrewResult;
   setVisible(on: boolean, firstPerson: boolean): void;
   eye(out: any): any;
@@ -32,7 +32,7 @@ export function createCrew(scene: any, hull: any, shape: any, o: { player: boole
   const pose = { hip: V(), up: V(), front: V(), neck: V(), headYaw: 0, headTilt: 0, headRoll: 0, arch: 0.015, armL: mk(true), armR: mk(true), legL: mk(false), legR: mk(false) } as unknown as SailorPose;
   let rig: Awaited<ReturnType<typeof loadSailor>> | null = null, visible = true, first = false;
   const crew: Crew = {
-    ready: false, pose: solver.pose,
+    ready: false, pose: solver.pose, joints: R,
     update(state, dt, out, ctx) {
       const r = solver.update(state, dt, out, ctx);
       if (!rig) return r;

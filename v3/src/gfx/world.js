@@ -1,7 +1,8 @@
 // Сцена: движок, небо, океан, свет, тени, отражение лодки, пена, постобработка.
 // Лодку и всё остальное сюда добавляет main.js; этот модуль про мир вокруг.
 import * as B from './babylon.js';
-import { NW } from '../physics/env.js';
+import { GRID } from '../physics/env.js';
+import { makeRipple, RIP } from './seaSpectrum.js';
 import { SKY_VERT, SKY_FRAG, SKY_UNIFORMS, OCEAN_VERT, OCEAN_FRAG, OCEAN_UNIFORMS, OCEAN_SAMPLERS, FOAM_FRAG } from './shaders.js';
 
 const DEG = Math.PI / 180;
@@ -35,30 +36,6 @@ function makeNoiseTexture(scene) {
   t.wrapU = t.wrapV = B.Texture.WRAP_ADDRESSMODE; t.anisotropicFilteringLevel = 4;
   return t;
 }
-// Карта нормалей ряби: полсотни волн случайных направлений и длин. Волновые числа целые, поэтому текстура
-// стыкуется сама с собой, а из-за числа волн в ней не видно ни полос, ни повтора.
-function makeRippleTexture(scene) {
-  const N = 256, rnd = rng(3), h = new Float32Array(N * N), ws = [];
-  for (let k = 0; k < 56; k++) {
-    const kx = Math.round((rnd() * 2 - 1) * 26), ky = Math.round((rnd() * 2 - 1) * 26), m = Math.hypot(kx, ky);
-    if (m < 2.5) { k--; continue; }
-    ws.push({ kx, ky, p: rnd() * Math.PI * 2, amp: Math.pow(m, -1.15) });
-  }
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    let v = 0; const x = i / N * Math.PI * 2, y = j / N * Math.PI * 2;
-    for (const w of ws) v += w.amp * Math.sin(w.kx * x + w.ky * y + w.p);
-    h[j * N + i] = v;
-  }
-  const data = new Uint8Array(N * N * 4), str = 1.5;
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    const l = h[j * N + (i + N - 1) % N], r = h[j * N + (i + 1) % N], u = h[((j + N - 1) % N) * N + i], d = h[((j + 1) % N) * N + i];
-    const nx = -(r - l) * str, ny = -(d - u) * str, len = Math.hypot(nx, ny, 1), k = (j * N + i) * 4;
-    data[k] = (nx / len * 0.5 + 0.5) * 255; data[k + 1] = (ny / len * 0.5 + 0.5) * 255; data[k + 2] = (1 / len * 0.5 + 0.5) * 255; data[k + 3] = 255;
-  }
-  const t = B.RawTexture.CreateRGBATexture(data, N, N, scene, true, false, B.Texture.TRILINEAR_SAMPLINGMODE);
-  t.wrapU = t.wrapV = B.Texture.WRAP_ADDRESSMODE; t.anisotropicFilteringLevel = 8;
-  return t;
-}
 // Окружение для отражений на лодке: небольшой куб с градиентом неба и цветом воды снизу
 function makeEnvCube(scene, sky) {
   const S = 32, faces = [];
@@ -83,14 +60,17 @@ function makeEnvCube(scene, sky) {
   return t;
 }
 
-// Сетка воды: густая у лодки, редкая вдали, внешние кольца уходят к горизонту
-function buildOceanGrid(scene, R, N, a, RF, NO) {
-  const half = N / 2 + NO, n1 = 2 * half + 1, coord = new Float32Array(n1);
+// Сетка воды. У лодки ячейки ровные (GRID.cell): сетка переезжает на целое их число, и волны попадают в те же вершины.
+// Дальше ячейка растёт в геометрической прогрессии: на любом расстоянии в длину волны, которая там ещё не погашена,
+// укладывается не меньше нескольких ячеек (см. reachOf в physics/env.js). Внешние кольца плоские и уходят к горизонту.
+function buildOceanGrid(scene) {
+  const { cell, flat, grow, half, far, rings } = GRID, tot = half + rings, n1 = 2 * tot + 1, coord = new Float32Array(n1);
+  const edge = cell * flat + cell * grow * (Math.pow(grow, half - flat) - 1) / (grow - 1);
   for (let i = 0; i < n1; i++) {
-    const k = Math.abs(i - half), u = Math.min(1, k / (N / 2));
-    let x = R * (a * u + (1 - a) * u * u * u);
-    if (k > N / 2) x = R * Math.pow(RF / R, (k - N / 2) / NO);
-    coord[i] = i < half ? -x : x;
+    const k = Math.abs(i - tot);
+    let x = k <= flat ? k * cell : cell * flat + cell * grow * (Math.pow(grow, k - flat) - 1) / (grow - 1);
+    if (k > half) x = edge * Math.pow(far / edge, (k - half) / rings);
+    coord[i] = i < tot ? -x : x;
   }
   const pos = new Float32Array(n1 * n1 * 3), idx = new Uint32Array((n1 - 1) * (n1 - 1) * 6);
   for (let j = 0; j < n1; j++) for (let i = 0; i < n1; i++) { const k = (j * n1 + i) * 3; pos[k] = coord[i]; pos[k + 2] = coord[j]; }
@@ -124,7 +104,7 @@ export function createWorld(canvas, { antialias = true } = {}) {
   sun.autoUpdateExtends = true; sun.autoCalcShadowZBounds = true; sun.shadowOrthoScale = 0.08;
 
   // ---- небо ----
-  const noiseTex = makeNoiseTexture(scene), rippleTex = makeRippleTexture(scene);
+  const noiseTex = makeNoiseTexture(scene);
   B.Effect.ShadersStore.sky2VertexShader = SKY_VERT; B.Effect.ShadersStore.sky2FragmentShader = SKY_FRAG;
   const skyMat = new B.ShaderMaterial('sky', scene, { vertex: 'sky2', fragment: 'sky2' }, { attributes: ['position'], uniforms: ['world', 'viewProjection', 'uDeepFar', ...SKY_UNIFORMS], samplers: ['uNoise'] });
   skyMat.backFaceCulling = false; skyMat.disableDepthWrite = true;
@@ -133,24 +113,39 @@ export function createWorld(canvas, { antialias = true } = {}) {
   skyDome.material = skyMat; skyDome.isPickable = false; skyDome.alwaysSelectAsActiveMesh = true;
 
   // ---- вода ----
-  B.Effect.ShadersStore.ocean2VertexShader = OCEAN_VERT; B.Effect.ShadersStore.ocean2FragmentShader = OCEAN_FRAG;
-  const oceanMat = new B.ShaderMaterial('ocean', scene, { vertex: 'ocean2', fragment: 'ocean2' }, { attributes: ['position'], uniforms: OCEAN_UNIFORMS, samplers: OCEAN_SAMPLERS, needAlphaBlending: true });
-  oceanMat.backFaceCulling = false;
-  const ocean = buildOceanGrid(scene, 300, 128, 0.08, 5200, 10);
-  ocean.material = oceanMat; ocean.alphaIndex = 0;
-  oceanMat.setTexture('uNoise', noiseTex); oceanMat.setTexture('uNormalTex', rippleTex);
+  B.Effect.ShadersStore.ocean3VertexShader = OCEAN_VERT; B.Effect.ShadersStore.ocean3FragmentShader = OCEAN_FRAG;
+  const halfFloat = engine.getCaps().textureHalfFloatRender && engine.getCaps().textureHalfFloatLinearFiltering;
+  // рябь: спектр мелких волн, который видеокарта пересчитывает каждый кадр (gfx/seaSpectrum.js)
+  const ripple = makeRipple();
+  const rippleTex = new B.ProceduralTexture('ripple', RIP.SIZE, { fragmentSource: ripple.frag }, scene, null, true, false, halfFloat ? B.Constants.TEXTURETYPE_HALF_FLOAT : B.Constants.TEXTURETYPE_UNSIGNED_BYTE);
+  rippleTex.wrapU = rippleTex.wrapV = B.Texture.WRAP_ADDRESSMODE; rippleTex.anisotropicFilteringLevel = 4; rippleTex.refreshRate = 1;
+  rippleTex.setFloats('uPh', ripple.phases);
+  // Три варианта шейдера воды: дешёвый, средний и полный. Собирается только тот, что нужен; сетка и текстуры общие.
+  const ocean = buildOceanGrid(scene);
+  ocean.alphaIndex = 0;
+  const oceanMats = [null, null, null], oceanTex = {};
+  const oceanFor = (q) => {
+    if (oceanMats[q]) return oceanMats[q];
+    const m = new B.ShaderMaterial('ocean' + q, scene, { vertex: 'ocean3', fragment: 'ocean3' }, { attributes: ['position'], uniforms: OCEAN_UNIFORMS, samplers: OCEAN_SAMPLERS, needAlphaBlending: true, defines: ['#define WQ ' + q] });
+    m.backFaceCulling = false;
+    m.setTexture('uNoise', noiseTex); m.setTexture('uRipTex', rippleTex);
+    for (const k in oceanTex) m.setTexture(k, oceanTex[k]);
+    oceanMats[q] = m; applySky(m);
+    return m;
+  };
+  const oceanTexture = (name, t) => { oceanTex[name] = t; for (const m of oceanMats) if (m) m.setTexture(name, t); };
+  let oceanMat = null;
 
   // ---- пена от лодки: две текстуры по очереди читают друг друга ----
   const FOAM_SIZE = 48, FOAM_RES = 512;
-  const halfFloat = engine.getCaps().textureHalfFloatRender && engine.getCaps().textureHalfFloatLinearFiltering;
   const mkFoam = (name) => {
     const t = new B.ProceduralTexture(name, FOAM_RES, { fragmentSource: FOAM_FRAG }, scene, null, false, false, halfFloat ? B.Constants.TEXTURETYPE_HALF_FLOAT : B.Constants.TEXTURETYPE_UNSIGNED_BYTE);
     t.refreshRate = 1; t.wrapU = t.wrapV = B.Texture.CLAMP_ADDRESSMODE; return t;
   };
   const foamA = mkFoam('foamA'), foamB = mkFoam('foamB');
   foamA.setTexture('uPrev', foamB); foamB.setTexture('uPrev', foamA);
-  oceanMat.setTexture('uFoamTex', foamB);
-  const foam = { cx: 0, cz: 0, texel: FOAM_SIZE / FOAM_RES, shift: new B.Vector2(), zero: new B.Vector2(0, 0), step: new B.Color4(), boat: new B.Color4(), boatP: new B.Color4(), boat2: new B.Color4(9, 9, 1, 0), boatP2: new B.Color4(0.04, 0.015, 0, 0), on: true };
+  oceanTexture('uFoamTex', foamB);
+  const foam = { cx: 0, cz: 0, texel: FOAM_SIZE / FOAM_RES, shift: new B.Vector2(), zero: new B.Vector2(0, 0), step: new B.Color4(), boat: new B.Color4(), boatP: new B.Color4(), boat2: new B.Color4(9, 9, 1, 0), boatP2: new B.Color4(0.04, 0.015, 0, 0), wave: new B.Color4(), push: new B.Color4(), on: true };
 
   // ---- тень лодки на воде: силуэт, снятый из положения солнца ----
   const sunCam = new B.FreeCamera('sunCam', new B.Vector3(0, 40, 0), scene, false);
@@ -160,7 +155,7 @@ export function createWorld(canvas, { antialias = true } = {}) {
   shadowMask.activeCamera = sunCam; shadowMask.clearColor = new B.Color4(0, 0, 0, 0); shadowMask.renderList = []; shadowMask.ignoreCameraViewport = true;
   shadowMask.wrapU = shadowMask.wrapV = B.Texture.CLAMP_ADDRESSMODE;
   scene.customRenderTargets.push(shadowMask);
-  oceanMat.setTexture('uShadowMask', shadowMask);
+  oceanTexture('uShadowMask', shadowMask);
   const shadowM = new B.Matrix();
 
   // ---- отражение лодки ----
@@ -168,7 +163,7 @@ export function createWorld(canvas, { antialias = true } = {}) {
   mirror.mirrorPlane = new B.Plane(0, -1, 0, 0); mirror.clearColor = new B.Color4(0, 0, 0, 0); mirror.renderList = [];
   mirror.activeCamera = camera;        // иначе отражение снимется камерой предыдущего прохода, то есть «из солнца»
   scene.customRenderTargets.push(mirror);
-  oceanMat.setTexture('uMirror', mirror);
+  oceanTexture('uMirror', mirror);
 
   // ---- постобработка ----
   const pipeline = new B.DefaultRenderingPipeline('main', true, scene, [camera]);
@@ -180,10 +175,15 @@ export function createWorld(canvas, { antialias = true } = {}) {
   pipeline.fxaaEnabled = true;
 
   // ---- время суток ----
-  const state = { shift: 0, sky: null, skyKey: '', cloudX: 0, cloudZ: 0, flipMirror: 0, flipShadow: 0, fx: { shadow: true, mirror: true, foam: true, bloom: true } };
+  const state = { shift: 0, sky: null, skyKey: '', cloudX: 0, cloudZ: 0, flipMirror: 0, flipShadow: 0, fx: { shadow: true, mirror: true, foam: true, bloom: true, wave: true }, waterQuality: 2 };
   const v3 = (a) => new B.Vector3(a[0], a[1], a[2]);
   let envCube = null;
-  const skyMats = [skyMat, oceanMat];           // материалы, которым нужны цвета неба; берег добавляет сюда свой
+  const skyMats = [skyMat];                     // материалы, которым нужны цвета неба; берег добавляет сюда свой
+  function applySky(m) {
+    const s = state.sky; if (!s) return;
+    m.setVector3('uSunDir', sunDir); m.setVector3('uSunCol', v3(s.sun)); m.setVector3('uZenith', v3(s.zenith)); m.setVector3('uHorizon', v3(s.horizon)); m.setVector3('uHaze', v3(s.haze));
+    if (oceanMats.includes(m)) { m.setVector3('uDeep', v3(s.deep)); m.setVector3('uScatter', v3(s.scatter)); }
+  }
   function setSky(key) {
     const s = SKIES[key] || SKIES.day; state.sky = s; state.skyKey = key;
     const az = SUN_AZIMUTH * DEG, el = s.elev * DEG;
@@ -194,15 +194,14 @@ export function createWorld(canvas, { antialias = true } = {}) {
     const amb = (c) => 0.55 * (s.horizon[c] * 0.75 + s.zenith[c] * 0.25) + 0.45 * (s.horizon[0] + s.horizon[1] + s.horizon[2]) / 3;
     hemi.diffuse = new B.Color3(amb(0), amb(1), amb(2));
     hemi.groundColor = new B.Color3(s.deep[0] * 2 + 0.03, s.deep[1] * 2 + 0.03, s.deep[2] * 2 + 0.03); hemi.intensity = 0.42 * s.ambient;
-    for (const m of skyMats) {
-      m.setVector3('uSunDir', sunDir); m.setVector3('uSunCol', v3(s.sun)); m.setVector3('uZenith', v3(s.zenith)); m.setVector3('uHorizon', v3(s.horizon)); m.setVector3('uHaze', v3(s.haze));
-    }
+    for (const m of skyMats) applySky(m);
+    for (const m of oceanMats) if (m) applySky(m);
     skyMat.setVector3('uDeepFar', new B.Vector3(s.deep[0] * 1.4 + s.haze[0] * 0.12, s.deep[1] * 1.4 + s.haze[1] * 0.12, s.deep[2] * 1.4 + s.haze[2] * 0.12));
-    oceanMat.setVector3('uDeep', v3(s.deep)); oceanMat.setVector3('uScatter', v3(s.scatter));
     if (envCube) envCube.dispose();
     envCube = makeEnvCube(scene, s); scene.environmentTexture = envCube; scene.environmentIntensity = 0.40 * s.ambient;
   }
   setSky('day');
+  oceanMat = oceanFor(2); ocean.material = oceanMat;
 
   // ---- регистрация мешей лодки: кто отбрасывает тень и кто отражается ----
   function addBoatMesh(mesh, { cast = true, receive = true, reflect = true } = {}) {
@@ -212,17 +211,19 @@ export function createWorld(canvas, { antialias = true } = {}) {
   }
 
   // ---- кадр ----
-  const U = { compass: new B.Vector4(0, 0, 3.6, 1), windMark: new B.Vector4(0, -1, 1, 1), ripple: new B.Vector4(), ripB: new B.Vector4(), ripC: new B.Vector4(), line: new B.Vector4(), foamWin: new B.Vector4(), sea: new B.Vector4(), fx: new B.Vector4(1, 1, 0, 0), screen: new B.Vector2(1, 1), cloud: new B.Vector3(), pivot: new B.Vector2(), fwd: new B.Vector2(), plane: new B.Vector3() };
+  const U = { compass: new B.Vector4(0, 0, 3.6, 1), windMark: new B.Vector4(0, -1, 1, 1), ripOff: new B.Vector4(), ripOff2: new B.Vector4(), ripAmp: new B.Vector4(), sea2: new B.Vector4(), wind: new B.Vector2(0, -1), ripB: new B.Vector4(), ripC: new B.Vector4(), line: new B.Vector4(), foamWin: new B.Vector4(), sea: new B.Vector4(), fx: new B.Vector4(1, 1, 0, 0), screen: new B.Vector2(1, 1), cloud: new B.Vector3(), pivot: new B.Vector2(), fwd: new B.Vector2(), plane: new B.Vector3() };
   const marks = new Array(16).fill(0), markCol = new Array(16).fill(0);
   let ripT = 0;
+  const rip = { a: [0, 0], b: [0, 0], c: [0, 0], px: null, pz: null };
+  const frac = (v) => v - Math.floor(v);
   // f: { dt, paused, x, z, fx, fz, speed, capsized, windFrom (град), windKn, compass 0..1, noGo, arrow, marks: [{x,z,r,a,color:[r,g,b]}] }
   function update(env, f) {
     const dt = f.paused ? 0 : f.dt, s = state.sky;
     const wa = (f.windFrom + 180) * DEG, wx = Math.sin(wa), wz = -Math.cos(wa);
     // небо и вода стоят вокруг камеры; сетка воды переезжает целыми метрами, волны при этом считаются в мировых координатах
     skyDome.position.copyFrom(camera.position); skyDome.position.y = 0;
-    // сетка переезжает на целое число своих ближних ячеек (0,375 м): волны у лодки каждый раз попадают в те же вершины и не «дышат»
-    ocean.position.set(Math.round(f.x / 0.375) * 0.375, 0, Math.round(f.z / 0.375) * 0.375);
+    // сетка переезжает на целое число своих ближних ячеек: волны у лодки каждый раз попадают в те же вершины и не «дышат»
+    ocean.position.set(Math.round(f.x / GRID.cell) * GRID.cell, 0, Math.round(f.z / GRID.cell) * GRID.cell);
     state.cloudX += wx * dt * 0.0016; state.cloudZ += wz * dt * 0.0016;
     U.cloud.set(state.cloudX % 1, state.cloudZ % 1, s.cloud);
     skyMat.setVector3('uCloudP', U.cloud); oceanMat.setVector3('uCloudP', U.cloud);
@@ -231,21 +232,37 @@ export function createWorld(canvas, { antialias = true } = {}) {
     oceanMat.setArray2('uWaveDir', env.u.dir); oceanMat.setArray4('uWaveP', env.u.p); oceanMat.setArray2('uWaveFade', env.u.fade);
     oceanMat.setArray2('uGustQ', env.u.gustQ); oceanMat.setArray2('uGustP', env.u.gustP);
     oceanMat.setVector2('uPivot', U.pivot); oceanMat.setVector2('uBoatFwd', U.fwd); oceanMat.setVector3('uBoatPlane', U.plane); oceanMat.setFloat('uBoatMask', env.boat.mask);
-    // рябь едет по ветру; сдвиг считается от опорной точки, которая сама едет с лодкой
+    // Всё, что лежит на поверхности (рябь, шумы пены, полосы), сносится под ветер с одной скоростью, 0,3 м/с:
+    // у воды одна система отсчёта, слои не ползут навстречу друг другу. Волны внутри ряби бегут по ветру сами, каждая со своей скоростью.
     ripT += dt;
-    // Всё, что лежит на поверхности (три слоя ряби, шумы пены, полосы), сносится под ветер с одной скоростью, 0,3 м/с:
-    // у воды одна система отсчёта, слои не ползут навстречу друг другу. У слоя с масштабом m сдвиг равен −m·w·0,3·t.
-    const px = env.pivotX, pz = env.pivotZ, D = ripT * 0.3, rx = wx * 0.8 - wz * 0.6, rz = wx * 0.6 + wz * 0.8;
-    U.ripple.set((px * 0.105 - wx * 0.105 * D) % 1, (pz * 0.105 - wz * 0.105 * D) % 1, ((px * 0.8 - pz * 0.6) * 0.41 - rx * 0.41 * D) % 1, ((px * 0.6 + pz * 0.8) * 0.41 - rz * 0.41 * D) % 1);
-    oceanMat.setVector4('uRipple', U.ripple);
-    U.ripB.set((pz * 1.37 - wz * 1.37 * D) % 1, (-px * 1.37 + wx * 1.37 * D) % 1, (px * 0.31 - wx * 0.31 * D) % 1, (pz * 0.31 - wz * 0.31 * D) % 1);
-    U.ripC.set(((px * 0.8 - pz * 0.6) * 0.9 - rx * 0.9 * D) % 1, ((px * 0.6 + pz * 0.8) * 0.9 - rz * 0.9 * D) % 1, (px * 1.7 - wx * 1.7 * D) % 1, (pz * 1.7 - wz * 1.7 * D) % 1);
+    const DRIFT = 0.3, px = env.pivotX, pz = env.pivotZ, D = ripT * DRIFT, rx = wx * 0.8 - wz * 0.6, rz = wx * 0.6 + wz * 0.8;
+    // Рябь повёрнута по ходу волн и привязана к воде: когда опорная точка (лодка) переезжает, сдвиг выборки это возмещает.
+    const dwx = Math.sin(env.waveAngle), dwz = -Math.cos(env.waveAngle);
+    if (rip.px === null) { rip.px = px; rip.pz = pz; }
+    const mx = px - rip.px, mz = pz - rip.pz; rip.px = px; rip.pz = pz;
+    const along = mx * dwx + mz * dwz - DRIFT * dt, across = -mx * dwz + mz * dwx;
+    const rc = Math.cos(RIP.ROT), rs = Math.sin(RIP.ROT);
+    rip.a[0] = frac(rip.a[0] + along / RIP.TA); rip.a[1] = frac(rip.a[1] + across / RIP.TA);
+    rip.b[0] = frac(rip.b[0] + along / RIP.TB); rip.b[1] = frac(rip.b[1] + across / RIP.TB);
+    rip.c[0] = frac(rip.c[0] + (along * rc - across * rs) / RIP.TC); rip.c[1] = frac(rip.c[1] + (along * rs + across * rc) / RIP.TC);
+    U.wind.set(dwx, dwz); U.ripOff.set(rip.a[0], rip.a[1], rip.b[0], rip.b[1]); U.ripOff2.set(rip.c[0], rip.c[1], 0, 0);
+    oceanMat.setVector2('uWindDir', U.wind); oceanMat.setVector4('uRipOff', U.ripOff); oceanMat.setVector4('uRipOff2', U.ripOff2);
+    rippleTex.setFloats('uPh', ripple.step(dt));
+    // Сила ряби по ветру. Средний квадрат уклона морской поверхности по Коксу и Манку (1954): 0,003 + 0,00512·U.
+    // Часть его уже дают крупные волны, остальное делится между средними волнами, двумя наборами ряби и тем, что мельче текстуры.
+    const ws = env.windS || 0, rest = Math.max(0.0015, (0.003 + 0.00512 * ws - env.slopeVar) * Math.min(1, Math.max(0.12, (ws - 0.4) / 2.2)));
+    U.ripAmp.set(Math.sqrt(0.13 * rest), Math.sqrt(0.26 * rest), Math.sqrt(0.33 * rest), 0.28 * rest); oceanMat.setVector4('uRipAmp', U.ripAmp);
+    U.ripB.set(0, 0, frac(px * 0.31 - wx * 0.31 * D), frac(pz * 0.31 - wz * 0.31 * D));
+    U.ripC.set(frac((px * 0.8 - pz * 0.6) * 0.9 - rx * 0.9 * D), frac((px * 0.6 + pz * 0.8) * 0.9 - rz * 0.9 * D), frac(px * 1.7 - wx * 1.7 * D), frac(pz * 1.7 - wz * 1.7 * D));
     oceanMat.setVector4('uRipB', U.ripB); oceanMat.setVector4('uRipC', U.ripC); oceanMat.setFloat('uDriftT', D);
     // сколько воды проходит мимо камеры за кадр: по этому мелкий узор сглаживается на ходу
     const stepM = state.shiftForce !== undefined ? state.shiftForce : Math.abs(f.speed || 0) * Math.min(dt, 0.05);
     state.shift += (stepM - state.shift) * (state.shiftForce !== undefined ? 1 : 0.15);
     oceanMat.setFloat('uShift', state.shift);
     U.sea.set(env.whitecap, env.gustOn, f.windKn, env.ampTotal); oceanMat.setVector4('uSea', U.sea);
+    // доля площади под барашками по Монахану и О'Мюрхертаю (1980): по ней ставится порог для далёких белых точек
+    const cover = 3.84e-6 * Math.pow(Math.max(ws, 0.1), 3.41), waveOn = state.fx.wave && halfFloat;
+    U.sea2.set(env.foamJ, env.peakL, waveOn ? 1 : 0, Math.max(0.8, 0.97 - 10 * cover)); oceanMat.setVector4('uSea2', U.sea2);
     oceanMat.setVector3('uCam', camera.position);
     U.screen.set(engine.getRenderWidth(), engine.getRenderHeight()); oceanMat.setVector2('uScreen', U.screen);
     // разметка
@@ -265,18 +282,24 @@ export function createWorld(canvas, { antialias = true } = {}) {
     if (Math.abs(sx) > 0.5 || Math.abs(sz) > 0.5) { sx = 2; sz = 2; }        // лодку переставили: след стирается
     foam.cx = cx; foam.cz = cz; foam.shift.set(sx, sz);
     // два шага симуляции за кадр: затухание и размытие поделены пополам
-    // след живёт около двенадцати секунд; затухание и расплывание считаются от времени, а не от числа кадров
-    const life = 12, decay = dt > 0 ? Math.exp(-dt / life / 2) : 1;
-    foam.step.set(decay, dt * 0.012, Math.min(0.2, dt * 5), 1 / FOAM_RES);
+    // пена живёт около шести секунд; затухание и расплывание считаются от времени, а не от числа кадров
+    const life = 6, decay = dt > 0 ? Math.exp(-dt / life / 2) : 1;
+    foam.step.set(decay, dt * 0.012, Math.min(0.2, dt * 2.5), 1 / FOAM_RES);
     const sp = f.capsized ? 0 : Math.abs(f.speed);
     foam.boat.set((f.x - cx) / FOAM_SIZE + 0.5, (f.z - cz) / FOAM_SIZE + 0.5, f.fx, f.fz);
-    const bow = Math.min(1, Math.max(0, (sp - 0.8) / 2.6)), stern = Math.min(1, Math.max(0, (sp - 0.4) / 2.2));
-    foam.boatP.set(2.12 / FOAM_SIZE, 0.7 / FOAM_SIZE, dt > 0 ? bow * 0.8 : 0, dt > 0 ? stern * 0.95 : 0);
+    // чем быстрее лодка, тем больше пены у носа и за кормой: на малом ходу следа почти нет, на глиссировании он длинный
+    const bowK = (v) => Math.min(1, Math.max(0, (v - 0.8) / 3.0)), sternK = (v) => 0.75 * Math.min(1, Math.max(0, (v - 0.5) / 5.5)) + 0.25 * Math.min(1, Math.max(0, (v - 0.4) / 1.2));
+    foam.boatP.set(2.12 / FOAM_SIZE, 0.7 / FOAM_SIZE, dt > 0 ? bowK(sp) : 0, dt > 0 ? sternK(sp) : 0);
     // след ближайшего соперника, если он в окне пены
     const w2 = f.wake2, sp2 = w2 ? Math.abs(w2.speed) : 0;
     if (w2) foam.boat2.set((w2.x - cx) / FOAM_SIZE + 0.5, (w2.z - cz) / FOAM_SIZE + 0.5, w2.fx, w2.fz); else foam.boat2.set(9, 9, 1, 0);
-    foam.boatP2.set(2.12 / FOAM_SIZE, 0.7 / FOAM_SIZE, w2 && dt > 0 ? Math.min(1, Math.max(0, (sp2 - 0.8) / 2.6)) * 0.8 : 0, w2 && dt > 0 ? Math.min(1, Math.max(0, (sp2 - 0.4) / 2.2)) * 0.95 : 0);
-    for (const t of [foamA, foamB]) { t.setColor4('uStep', foam.step); t.setColor4('uBoat', foam.boat); t.setColor4('uBoatP', foam.boatP); t.setColor4('uBoat2', foam.boat2); t.setColor4('uBoatP2', foam.boatP2); }
+    foam.boatP2.set(2.12 / FOAM_SIZE, 0.7 / FOAM_SIZE, w2 && dt > 0 ? bowK(sp2) : 0, w2 && dt > 0 ? sternK(sp2) : 0);
+    // кильватерная волна: шаг волнового уравнения. Скорость волны 1,1 м/с: клин за лодкой сужается с ходом
+    const dts = dt / 2, cw = 1.1 * dts / foam.texel;
+    foam.wave.set(Math.min(0.45, cw * cw), Math.exp(-dts * 0.5), Math.exp(-dts * 0.12), waveOn && dt > 0 ? 1 : 0);
+    const pushK = (v) => 0.22 * Math.min(1, Math.max(0, (v - 0.3) / 3.2));
+    foam.push.set(pushK(sp), w2 ? pushK(sp2) : 0, 0, 0);
+    for (const t of [foamA, foamB]) { t.setColor4('uStep', foam.step); t.setColor4('uBoat', foam.boat); t.setColor4('uBoatP', foam.boatP); t.setColor4('uBoat2', foam.boat2); t.setColor4('uBoatP2', foam.boatP2); t.setColor4('uWave', foam.wave); t.setColor4('uPush', foam.push); }
     foamA.setVector2('uShift', foam.shift); foamB.setVector2('uShift', foam.zero);
     U.foamWin.set(cx, cz, FOAM_SIZE, state.fx.foam ? 1 : 0); oceanMat.setVector4('uFoamWin', U.foamWin);
 
@@ -290,8 +313,11 @@ export function createWorld(canvas, { antialias = true } = {}) {
     U.fx.set(state.fx.shadow ? 1 : 0, state.fx.mirror ? 1 : 0, state.flipMirror, state.flipShadow); oceanMat.setVector4('uFx', U.fx);
   }
 
-  // Уровень эффектов: 0 — без отражения, пены и свечения; 1 — пена, свечение, тень на воде; 2 — ещё и отражение лодки
+  // Уровень эффектов: 0 — дешёвый шейдер воды, без свечения и тени на воде; 1 — средние волны, облака в отражении,
+  // свечение, тень на воде; 2 — ещё кильватерная волна, след пены за гребнями и отражение лодки
   function setEffects(level, shadowSize) {
+    const q = level >= 2 ? 2 : level >= 1 ? 1 : 0;
+    oceanMat = oceanFor(q); ocean.material = oceanMat; state.fx.wave = q >= 2; state.waterQuality = q;
     state.fx.mirror = level >= 2; state.fx.foam = true; state.fx.shadow = level >= 1; state.fx.bloom = level >= 1;      // след на воде нужен на любом качестве: он недорог
     pipeline.bloomEnabled = state.fx.bloom;
     mirror.refreshRate = state.fx.mirror ? 1 : 0; shadowMask.refreshRate = state.fx.shadow ? 1 : 0;
@@ -305,5 +331,5 @@ export function createWorld(canvas, { antialias = true } = {}) {
     pipeline.fxaaEnabled = !v;
     try { pipeline.sharpenEnabled = v; if (v) { pipeline.sharpen.edgeAmount = 0.22; pipeline.sharpen.colorAmount = 1; } } catch (e) { pipeline.fxaaEnabled = true; }
   }
-  return { B, engine, scene, camera, skyMats, setUpscaled, sun, sunDir, shadowGen, pipeline, ocean, oceanMat, skyDome, mirror, shadowMask, noiseTex, state, setSky, addBoatMesh, update, setEffects, render: () => scene.render() };
+  return { B, engine, scene, camera, skyMats, setUpscaled, sun, sunDir, shadowGen, pipeline, ocean, get oceanMat() { return oceanMat; }, rippleTex, skyDome, mirror, shadowMask, noiseTex, state, setSky, addBoatMesh, update, setEffects, render: () => scene.render() };
 }
