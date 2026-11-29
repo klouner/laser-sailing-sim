@@ -1,20 +1,31 @@
 # coturn для голосовой связи «Лазер 3D». Сохранить как /etc/turnserver.conf, подставив свои значения.
+# Ставить пакет с запретом автозапуска (policy-rc.d): с настройками по умолчанию coturn пускает всех.
 # Секрет придумать самому (openssl rand -hex 32) и вписать его же в /etc/laser-net.env как NET_TURN_SECRET.
 listening-port=3478
 realm=sh38.ru
 server-name=sh38.ru
-# внешний адрес сервера
-external-ip=ВНЕШНИЙ_IP_СЕРВЕРА
+# внешний адрес сервера: если он стоит прямо на сетевой карте, слушать и ретранслировать только с него;
+# за NAT вместо этих двух строк нужен external-ip=ВНЕШНИЙ_IP
+listening-ip=ВНЕШНИЙ_IP_СЕРВЕРА
+relay-ip=ВНЕШНИЙ_IP_СЕРВЕРА
 # временные учётные данные: сервис laser-net выдаёт их страницам на сутки
 use-auth-secret
 static-auth-secret=СЮДА_СЕКРЕТ
 fingerprint
+stale-nonce=600
+# сертификатов нет: только обычные UDP и TCP, сам звук WebRTC шифрует всегда
+no-tls
+no-dtls
+no-tcp-relay
 # диапазон портов для ретрансляции: открыть в файрволе по UDP
 min-port=49160
-max-port=49200
+max-port=49260
 # только звук между посетителями: не пускать к внутренним адресам
 no-multicast-peers
+denied-peer-ip=0.0.0.0-0.255.255.255
 denied-peer-ip=10.0.0.0-10.255.255.255
+denied-peer-ip=100.64.0.0-100.127.255.255
+denied-peer-ip=198.18.0.0-198.19.255.255
 denied-peer-ip=172.16.0.0-172.31.255.255
 denied-peer-ip=192.168.0.0-192.168.255.255
 denied-peer-ip=127.0.0.0-127.255.255.255
@@ -24,7 +35,7 @@ no-tlsv1
 no-tlsv1_1
 # ограничения: один разговор занимает около 30 кбит/с
 user-quota=12
-total-quota=120
+total-quota=100
 max-bps=64000
 # журнал без адресов посетителей
 no-stdout-log
