@@ -107,7 +107,8 @@ export function createBoat(world: any, env: any, opts: { player?: boolean; num?:
   }
   if (player) for (const n of ['hull', 'foil']) try { new SinkPlugin(mats.get(n), env); } catch (e) { console.warn('подводный оттенок отключён:', (e as Error).message); }
   // наклейки на бортах
-  for (const [name, mirror] of [['decal_stbd', true], ['decal_port', false]] as const) {
+  // развёртка у обоих бортов уже идёт слева направо, если смотреть на борт снаружи: зеркалить надпись не нужно
+  for (const [name, mirror] of [['decal_stbd', false], ['decal_port', false]] as const) {
     const m = nodes.get(name); if (!m) continue;
     const mat = mats.get('decal').clone('decal' + name); mat.albedoTexture = stickerTexture(scene, mirror); mat.useAlphaFromAlbedoTexture = true; mat.alpha = 1;
     mat.transparencyMode = 2; mat.backFaceCulling = false; mat.zOffset = -2; m.material = mat;

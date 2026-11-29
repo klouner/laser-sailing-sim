@@ -78,8 +78,9 @@
       </label>
       <div class="checks">
         <label><input type="checkbox" id="gusts" checked> Порывы и заходы ветра <small>(±20%, ±9°)</small></label>
-        <label><input type="checkbox" id="compassWind"> Ветер по компасу телефона <small id="compassState"></small></label>
+        <label id="compass-row"><input type="checkbox" id="compassWind"> Ветер по компасу телефона <small id="compassState"></small></label>
       </div>
+      <p class="net-note" id="net-wind-note">Ветер общий для всей акватории: его задаёт сервер, порывы у всех одни и те же.</p>
     </section>
 
     <section class="card">
@@ -104,6 +105,8 @@
         <span>Вдоль лодки <b id="v-crewx">сам</b> <small>(Z к корме / X к носу)</small></span>
         <input type="range" id="crewFore" min="-100" max="100" step="1" value="0" class="center">
       </label>
+      <details class="trim" id="helpers">
+        <summary>Помощники <small id="helpers-n"></small></summary>
       <div class="checks">
         <label><input type="checkbox" id="autoSheet"> Автошкот (оптимальный угол атаки)</label>
         <label><input type="checkbox" id="lockHeading"> Фиксировать курс (руль не поворачивает)</label>
@@ -113,6 +116,7 @@
         <label><input type="checkbox" id="rollTack" checked> Оверштаг с перекатом</label>
         <label><input type="checkbox" id="autoRight" checked> После переворота матрос поднимает лодку сам</label>
       </div>
+      </details>
       <details class="trim" id="trim">
         <summary>Настройки паруса <small id="trim-mode">авто</small></summary>
         <div class="checks"><label><input type="checkbox" id="autoTrim" checked> Матрос настраивает сам по ветру и курсу</label></div>
@@ -146,6 +150,17 @@
       </div>
       <div class="checks"><label><input type="checkbox" id="fullStart"> Полная стартовая процедура 5-4-1-0, как на регате</label></div>
       <div class="race-help">Старт по флагам и сигналам с судейского катера, учебная процедура занимает минуту. Линия между оранжевым знаком и мачтой катера. Дальше 110 м против ветра к наветренному знаку, обогнуть его и финишировать через ту же линию. Ветер 10 уз, направление каждый раз немного другое.</div>
+    </section>
+
+    <section class="card" id="card-net" hidden>
+      <h2>Общая акватория</h2>
+      <div class="checks">
+        <label><input type="checkbox" id="net-on" checked> Плавать вместе с другими посетителями</label>
+        <label><input type="checkbox" id="net-voice"> Голосовая связь</label>
+      </div>
+      <label class="net-row"><span>Имя над лодкой</span><input id="net-name" maxlength="16" placeholder="без имени" autocomplete="off"></label>
+      <p class="net-note">Номер на парусе <b id="net-num"></b> · <span id="net-state"></span></p>
+      <p class="net-note">В свободном плавании на воде видны лодки других посетителей, ветер у всех общий. На время урока и гонки вы остаётесь одни. Говорить: держать клавишу F или кнопку с микрофоном. Микрофон работает только пока кнопка нажата. Голос идёт напрямую между браузерами собеседников, при этом они узнают сетевые адреса друг друга.</p>
     </section>
 
     <section class="card">
@@ -204,16 +219,6 @@
       </div>
     </section>
 
-    <section class="card" id="card-net" hidden>
-      <h2>Общая акватория</h2>
-      <div class="checks">
-        <label><input type="checkbox" id="net-on" checked> Плавать вместе с другими посетителями</label>
-        <label><input type="checkbox" id="net-voice"> Голосовая связь</label>
-      </div>
-      <label class="net-row"><span>Имя над лодкой</span><input id="net-name" maxlength="16" placeholder="без имени" autocomplete="off"></label>
-      <p class="net-note">Номер на парусе <b id="net-num"></b> · <span id="net-state"></span></p>
-      <p class="net-note">В свободном плавании на воде видны лодки других посетителей, ветер у всех общий. На время урока и гонки вы остаётесь одни. Говорить: держать клавишу F или кнопку с микрофоном. Микрофон работает только пока кнопка нажата. Голос идёт напрямую между браузерами собеседников, при этом они узнают сетевые адреса друг друга.</p>
-    </section>
 
     <section class="card">
       <details>
@@ -284,6 +289,18 @@
     <button id="net-chip" class="lb-chip" title="Общая акватория: лодки других посетителей" hidden><svg class="ico" viewBox="0 0 20 20"><path d="M3 15h14M5 15l1-3h8l1 3M10 12V3l5 7h-5"/></svg><span>В сети: <b id="net-n">1</b></span></button>
     <button id="net-talk" class="net-talk" title="Говорить: держать клавишу F" hidden><svg class="ico" viewBox="0 0 20 20"><rect x="7.5" y="2.5" width="5" height="9" rx="2.5"/><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5M7 17.5h6"/></svg><span class="net-key">F</span></button>
     <button id="net-mute" class="net-mute" title="Заглушить всех" hidden><svg class="ico" viewBox="0 0 20 20"><path d="M3 8v4h3l4 3.5v-11L6 8z"/><path class="wave" d="M13 7.5a3.5 3.5 0 0 1 0 5M15 5.5a6.5 6.5 0 0 1 0 9"/><path class="cross" d="M13 7.5l5 5M18 7.5l-5 5"/></svg></button>
+  </div>
+  <!-- приглашение к голосовой связи: появляется, когда на воде есть другие лодки -->
+  <div id="net-invite" class="invite" role="dialog" aria-labelledby="net-invite-title" hidden>
+    <button id="net-invite-x" class="invite-x" aria-label="Закрыть">×</button>
+    <b id="net-invite-title">На воде ещё одна лодка</b>
+    <p>Можно разговаривать голосом: слышно тех, кто рядом. <span id="net-invite-how"></span></p>
+    <input id="net-invite-name" maxlength="16" placeholder="Ваше имя над лодкой" autocomplete="off" enterkeyhint="done">
+    <div class="invite-row">
+      <button id="net-invite-yes" class="btn accent">Включить голос</button>
+      <button id="net-invite-no" class="btn secondary">Не сейчас</button>
+    </div>
+    <small>Микрофон спросим при первом нажатии. При разговоре собеседники узнают сетевые адреса друг друга.</small>
   </div>
   <div id="lb" class="lb">
     <button id="lb-chip" class="lb-chip"><svg class="ico" viewBox="0 0 20 20"><path d="M6 3h8v5a4 4 0 0 1-8 0z"/><path d="M6 5H3.5a2.5 2.5 0 0 0 2.7 3M14 5h2.5a2.5 2.5 0 0 1-2.7 3M10 12v3M7 17h6"/></svg><span id="lb-best">Рекордов пока нет</span></button>

@@ -103,6 +103,7 @@ export function voiceGain(d) {
 
 /** Место на воде для вошедшего: сетка у стартовой линии, чтобы лодки не появлялись одна в другой. */
 export function spawnPoint(slot) {
+  // лодки стартуют курсом на восток, вдоль оси x: ставим их борт о борт через 6 м, а не в затылок друг другу
   const col = slot % 6, row = Math.floor(slot / 6);
-  return { x: -21 + col * 6 + (row % 2) * 3, z: 24 + row * 7 };
+  return { x: -6 - row * 9 - (col % 2) * 3, z: 24 + (col % 2 ? 1 : -1) * Math.ceil(col / 2) * 6 };
 }

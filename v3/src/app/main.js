@@ -95,6 +95,15 @@ ctl.heading = state.heading;
 const show = { trueWind: true, appWind: true, vel: true, force: true, noGo: true, labels: !isTouch, sailor: true };
 $('showLabels').checked = show.labels;
 let camMode = 'chase';
+// Чем виды отличаются, видно не сразу: при выборе вида ученик получает короткую подсказку
+const CAM_HINT = {
+  chase: 'За лодкой: камера идёт следом и поворачивается вместе с лодкой',
+  top: 'Сверху: север вверху, лодка в центре',
+  side: 'Сбоку: видно крен и работу матроса, камера поворачивается с лодкой',
+  cockpit: 'Из кокпита: глазами матроса. Тяните по экрану, чтобы осмотреться',
+  free: 'Свободно: камера стоит по сторонам света и за лодкой не поворачивается. Тяните по экрану, чтобы облететь; колесо или щипок приближают',
+};
+
 const keys = {};
 let autopilot = null; // { target }
 let wasDive = false, lastDive = -99;
@@ -141,6 +150,9 @@ $('btn-pause').addEventListener('click', togglePause);
 $('btn-reset').addEventListener('click', reset);
 $('rollTack').addEventListener('change', (e) => { ctl.rollTack = e.target.checked; });
 // Ручная откренка: матрос пересаживается по команде ученика, клавиши Q (на левый борт) и E (на правый)
+// «Помощники»: на компьютере раскрыты, на телефоне свёрнуты; в заголовке видно, сколько включено
+const helperBoxes = [...$('helpers').querySelectorAll('input[type=checkbox]')];
+$('helpers').open = !isTouch && innerWidth > 900;
 function setAutoHike(v) { ctl.autoHike = v; $('autoHike').checked = v; $('crew-row').style.display = $('crewx-row').style.display = v ? 'none' : ''; ctl.crewFore = 0; $('crewFore').value = 0; if (!v) { ctl.crew = clamp(state.crewY / BOAT.crewYMax, -1, 1); $('crew').value = Math.round(ctl.crew * 100); } }
 $('autoHike').addEventListener('change', (e) => setAutoHike(e.target.checked));
 $('crew').addEventListener('input', (e) => { ctl.crew = +e.target.value / 100; });
@@ -160,7 +172,7 @@ $('btn-tack').addEventListener('click', () => {
   }
   ui.lockHeading.checked = false; ctl.lockHeading = false;
 });
-document.querySelectorAll('#cam-seg button').forEach(b => b.addEventListener('click', () => setCamera(b.dataset.cam)));
+document.querySelectorAll('#cam-seg button').forEach(b => { b.title = CAM_HINT[b.dataset.cam] || ''; b.addEventListener('click', () => setCamera(b.dataset.cam, true)); });
 for (const [id, key] of [['showTrue', 'trueWind'], ['showApp', 'appWind'], ['showVel', 'vel'], ['showForce', 'force'], ['showNoGo', 'noGo'], ['showLabels', 'labels'], ['showSailor', 'sailor']]) {
   $(id).addEventListener('change', (e) => { show[key] = e.target.checked; if (key === 'sailor') boat.setSailor(show.sailor); });
 }
@@ -240,7 +252,7 @@ function bindPad(el, thumb, horizontal, onValue, onRelease, holds = false) {
 bindPad($('t-rudder'), $('t-rudder-thumb'), true, (k) => setRudder(k * 35), null, true);
 bindPad($('t-sheet'), $('t-sheet-thumb'), false, (k) => setSheet(BOAT.boomMin + k * (90 - BOAT.boomMin)));
 $('t-pause').addEventListener('click', togglePause);
-$('t-cam').addEventListener('click', () => { setCamera(CAM_ORDER[(CAM_ORDER.indexOf(camMode) + 1) % CAM_ORDER.length]); });
+$('t-cam').addEventListener('click', () => { setCamera(CAM_ORDER[(CAM_ORDER.indexOf(camMode) + 1) % CAM_ORDER.length], true); });
 $('t-tack').addEventListener('click', () => { if (state.capsized && state.out.mastUpwind && !ctl.swimBow) ctl.swimBow = true; else $('btn-tack').click(); });
 $('t-auto').addEventListener('click', () => setAutoSheet(!ctl.autoSheet));
 $('t-panel').addEventListener('click', () => $('panel').classList.toggle('open'));
@@ -282,7 +294,7 @@ window.addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (e.code === 'Space') { e.preventDefault(); togglePause(); }
   if (e.code === 'KeyR') reset();
-  if (e.code === 'KeyC') setCamera(CAM_ORDER[(CAM_ORDER.indexOf(camMode) + 1) % CAM_ORDER.length]);
+  if (e.code === 'KeyC') setCamera(CAM_ORDER[(CAM_ORDER.indexOf(camMode) + 1) % CAM_ORDER.length], true);
   if (e.code === 'KeyV') { const v = !show.trueWind; for (const k of ['trueWind', 'appWind', 'vel', 'force']) show[k] = v; ['showTrue', 'showApp', 'showVel', 'showForce'].forEach(id => $(id).checked = v); }
   if (e.code === 'KeyT') $('btn-tack').click();
   if (e.code === 'KeyG') $('btn-bow').click();
@@ -497,7 +509,8 @@ const rig = createCameraRig(world, canvas, boat);
 const baseFov = () => { const a = canvas.clientWidth / Math.max(1, canvas.clientHeight); return camMode === 'cockpit' ? (a < 0.9 ? 92 : 74) : (a < 0.9 ? 66 : 48); };
 const CAM_ORDER = ['chase', 'top', 'side', 'cockpit', 'free'];
 let lastHeading = state.heading;
-function setCamera(mode) {
+function setCamera(mode, hint = false) {
+  if (hint && CAM_HINT[mode]) toast(CAM_HINT[mode], false, mode === 'free' ? 5200 : 3200);
   camMode = mode;
   rig.setMode(mode, state.heading, state.side || 1);
   camera.fov = baseFov() * DEG; layoutDirty = true;
@@ -525,6 +538,7 @@ function updateUI(out, dt) {
   if ($('autoRight').checked !== (ctl.autoRight !== false)) $('autoRight').checked = ctl.autoRight !== false;
   if ($('rollTack').checked !== (ctl.rollTack !== false)) $('rollTack').checked = ctl.rollTack !== false;
   if ($('autoHike').checked !== (ctl.autoHike !== false)) setAutoHike(ctl.autoHike !== false);
+  { let n = 0; for (const b of helperBoxes) if (b.checked) n++; setText('helpers-n', `${n} из ${helperBoxes.length} включено`); }
   if (ctl.autoHike === false) setText('v-crewx', !ctl.crewFore ? 'сам' : state.crewX > -0.35 ? 'у шверта' : state.crewX < -0.85 ? 'у кормы' : 'в середине');
   if (ctl.autoHike === false) { const y = state.crewY, a = Math.abs(y); setText('v-crew', a < 0.12 ? 'в центре' : `${a > 0.75 ? 'висит за бортом' : a > 0.45 ? 'на борту' : 'у борта'}, ${y > 0 ? 'правый' : 'левый'}`); }
   if (mode === 'lesson' && +ui.windSpeed.value !== ctl.windSpeed) ui.windSpeed.value = ctl.windSpeed;

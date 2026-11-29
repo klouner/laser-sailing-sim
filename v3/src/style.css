@@ -342,3 +342,28 @@ body.net-online #windFrom,body.net-online #windSpeed{opacity:.45}
   #app:has(#trainbar:not([hidden])) #net{display:none}
   #panel.open ~ #net{display:none}
 }
+
+/* ---------- общая акватория: то, что в ней не работает, не показывается ---------- */
+#net-wind-note{display:none;margin:10px 0 0}
+body.net-online #net-wind-note{display:block}
+body.net-online #windFrom,body.net-online #windSpeed{display:none}
+body.net-has #compass-row,body.net-has #t-compass{display:none}
+#helpers{margin-top:12px;border-top:1px solid var(--border);padding-top:12px}
+/* ---------- приглашение к голосовой связи ---------- */
+.invite{position:absolute;left:16px;top:86px;z-index:6;width:320px;background:rgba(8,8,8,.93);border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px 14px;display:flex;flex-direction:column;gap:9px;animation:invite-in .25s ease-out}
+.invite[hidden]{display:none}
+.invite b{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:#fff;padding-right:22px}
+.invite p{margin:0;font-size:13px;line-height:1.4;color:#d6d6d6}
+.invite small{font-size:11px;line-height:1.35;color:var(--muted)}
+.invite input{background:rgba(255,255,255,.06);border:1px solid var(--border);border-radius:var(--r-sm);color:#fff;font:400 14px Inter,system-ui,sans-serif;padding:9px 10px;outline:none;min-width:0}
+.invite input:focus{border-color:var(--blue)}
+.invite-row{display:flex;gap:8px}
+.invite-row .btn{min-width:0;white-space:nowrap;padding:10px 6px;letter-spacing:.04em}
+.invite-row .btn.accent{flex:1.5}
+.invite-x{position:absolute;right:6px;top:4px;width:30px;height:30px;background:none;border:0;color:#fff;font-size:20px;line-height:1;cursor:pointer;opacity:.7}
+.invite-x:hover{opacity:1}
+@keyframes invite-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.invite{animation:none}}
+@media (max-width:900px), (pointer:coarse) and (max-width:1100px){.invite{left:8px;right:8px;top:auto;bottom:246px;width:auto;z-index:7;padding:12px 14px}
+  .invite p{font-size:12.5px}
+  #panel.open ~ .invite{display:none}}

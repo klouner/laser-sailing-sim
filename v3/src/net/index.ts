@@ -19,7 +19,7 @@ export interface NetDeps {
 
 export function createNet(d: NetDeps) {
   const $ = (id: string) => document.getElementById(id) as any;
-  const prefs = { num: '', name: '', on: true };
+  const prefs = { num: '', name: '', on: true, inviteNo: 0 };
   try { Object.assign(prefs, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { /* хранилище недоступно */ }
   prefs.num = cleanNum(prefs.num) || randomNum(); prefs.name = cleanName(prefs.name); prefs.on = prefs.on !== false;
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch (e) { /* хранилище недоступно */ } };
@@ -93,7 +93,44 @@ export function createNet(d: NetDeps) {
   window.addEventListener('blur', () => talk(false));
   document.addEventListener('visibilitychange', () => { if (document.hidden) talk(false); });
 
-  const windEls = ['windFrom', 'windSpeed', 't-windL', 't-windR', 't-compass', 'devCompass'].map($).filter(Boolean);
+  // ---------- приглашение к голосовой связи: когда на воде есть другие лодки, а голос ещё не включён ----------
+  const inv = $('net-invite'), invName = $('net-invite-name'), invTitle = $('net-invite-title'), invHow = $('net-invite-how');
+  const INVITE_REST = 7 * 24 * 3600e3;                 // отказался — неделю не спрашиваем; кнопка и настройки остаются
+  let invOpen = false, invDone = false, invAt = 0;
+  function closeInvite(yes: boolean) {
+    if (!inv || !invOpen) return;
+    invOpen = false; invDone = true; inv.hidden = true;
+    const nm = cleanName(invName ? invName.value : prefs.name);
+    if (nm !== prefs.name) { prefs.name = nm; if (nameI) nameI.value = nm; if (client) client.send({ t: 'name', name: nm }); }
+    if (yes) { setVoice(true); if (voice.enabled) d.toast(d.isTouch ? 'Голос включён. Держите кнопку с микрофоном, чтобы говорить' : 'Голос включён. Держите F, чтобы говорить', false, 3600); }
+    else prefs.inviteNo = Date.now();
+    save(); if (invName) invName.blur();
+  }
+  if (inv) {
+    $('net-invite-yes')?.addEventListener('click', () => closeInvite(true));
+    $('net-invite-no')?.addEventListener('click', () => closeInvite(false));
+    $('net-invite-x')?.addEventListener('click', () => closeInvite(false));
+    invName?.addEventListener('keydown', (e: KeyboardEvent) => { if (e.key === 'Enter') closeInvite(true); else if (e.key === 'Escape') closeInvite(false); });
+    if (invHow) invHow.textContent = d.isTouch ? 'Чтобы говорить, держите кнопку с микрофоном.' : 'Чтобы говорить, держите клавишу F.';
+  }
+  function drawInvite(on: boolean) {
+    if (!inv || invDone) return;
+    const n = remote.list.size, typing = document.activeElement === invName;
+    if (voice.enabled) { invOpen = false; invDone = true; inv.hidden = true; return; }       // включил сам, кнопкой или клавишей
+    const want = on && n > 0 && voice.supported && !(prefs.inviteNo && Date.now() - prefs.inviteNo < INVITE_REST);
+    if (!want) { if (invOpen && !typing) { invOpen = false; inv.hidden = true; } invAt = 0; return; }
+    if (!invOpen) {
+      // не выскакивать в первую же секунду: дать посетителю увидеть воду
+      if (!invAt) { invAt = performance.now() + 2500; setTimeout(() => { uiDirty = true; }, 2600); return; }
+      if (performance.now() < invAt) return;
+      invOpen = true; if (invName) invName.value = prefs.name;
+      const touch = $('touch'); if (touch && getComputedStyle(touch).display !== 'none') inv.style.bottom = touch.offsetHeight + 10 + 'px';
+      inv.hidden = false;
+    }
+    if (invTitle) invTitle.textContent = n === 1 ? 'На воде ещё одна лодка' : `На воде ещё ${n} ${n < 5 ? 'лодки' : 'лодок'}`;
+  }
+
+  const windEls = ['windFrom', 'windSpeed', 't-windL', 't-windR', 't-compass', 'compassWind'].map($).filter(Boolean);
   function drawUI() {
     uiDirty = false;
     const on = api.online, n = remote.list.size + 1;
@@ -110,6 +147,8 @@ export function createNet(d: NetDeps) {
     if (stateEl) stateEl.textContent = !client ? '' : !prefs.on ? 'выключена' : on ? `на воде ${n} ${n === 1 ? 'лодка' : n < 5 ? 'лодки' : 'лодок'}` : api.away ? 'на время урока и гонки вы одни' : 'нет связи с сервером, вы одни';
     for (const el of windEls) el.disabled = on;
     document.body.classList.toggle('net-online', on);
+    document.body.classList.toggle('net-has', !!client && prefs.on);       // общая акватория включена: ветер по компасу телефона не нужен
+    drawInvite(on);
   }
 
   const api = {
