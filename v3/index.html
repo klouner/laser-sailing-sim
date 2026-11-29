@@ -158,6 +158,7 @@
         <label><input type="checkbox" id="net-on" checked> Плавать вместе с другими посетителями</label>
         <label><input type="checkbox" id="net-voice"> Голосовая связь</label>
       </div>
+      <label class="row" id="net-vol-row"><span>Громкость голоса <b id="v-net-vol">100%</b></span><input type="range" id="net-vol" min="0" max="150" step="5" value="100"></label>
       <label class="net-row"><span>Имя над лодкой</span><input id="net-name" maxlength="16" placeholder="без имени" autocomplete="off"></label>
       <p class="net-note">Номер на парусе <b id="net-num"></b> · <span id="net-state"></span></p>
       <p class="net-note">В свободном плавании на воде видны лодки других посетителей, ветер у всех общий. На время урока и гонки вы остаётесь одни. Говорить: держать клавишу F или кнопку с микрофоном. Микрофон работает только пока кнопка нажата. Голос идёт напрямую между браузерами собеседников, при этом они узнают сетевые адреса друг друга.</p>
@@ -301,6 +302,16 @@
       <button id="net-invite-no" class="btn secondary">Не сейчас</button>
     </div>
     <small>Микрофон спросим при первом нажатии. При разговоре собеседники узнают сетевые адреса друг друга.</small>
+  </div>
+  <!-- мягкая подсказка тем, кто уже походил несколько минут -->
+  <div id="tip" class="invite" role="dialog" aria-labelledby="tip-title" hidden>
+    <button id="tip-x" class="invite-x" aria-label="Закрыть">×</button>
+    <b id="tip-title">Чтобы оценить всё целиком</b>
+    <p id="tip-text"></p>
+    <div class="invite-row">
+      <button id="tip-quality" class="btn accent">Высокое качество</button>
+      <button id="tip-share" class="btn secondary">Позвать друга</button>
+    </div>
   </div>
   <div id="lb" class="lb">
     <button id="lb-chip" class="lb-chip"><svg class="ico" viewBox="0 0 20 20"><path d="M6 3h8v5a4 4 0 0 1-8 0z"/><path d="M6 5H3.5a2.5 2.5 0 0 0 2.7 3M14 5h2.5a2.5 2.5 0 0 1-2.7 3M10 12v3M7 17h6"/></svg><span id="lb-best">Рекордов пока нет</span></button>

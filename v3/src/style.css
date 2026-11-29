@@ -360,6 +360,8 @@ body.net-has #compass-row,body.net-has #t-compass{display:none}
 .invite-row{display:flex;gap:8px}
 .invite-row .btn{min-width:0;white-space:nowrap;padding:10px 6px;letter-spacing:.04em}
 .invite-row .btn.accent{flex:1.5}
+.invite-row .btn[hidden]{display:none}
+#tip .invite-row .btn{flex:1}
 .invite-x{position:absolute;right:6px;top:4px;width:30px;height:30px;background:none;border:0;color:#fff;font-size:20px;line-height:1;cursor:pointer;opacity:.7}
 .invite-x:hover{opacity:1}
 @keyframes invite-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}

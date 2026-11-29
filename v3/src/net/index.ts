@@ -19,7 +19,7 @@ export interface NetDeps {
 
 export function createNet(d: NetDeps) {
   const $ = (id: string) => document.getElementById(id) as any;
-  const prefs = { num: '', name: '', on: true, inviteNo: 0 };
+  const prefs = { num: '', name: '', on: true, inviteNo: 0, voiceVol: 100 };
   try { Object.assign(prefs, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { /* хранилище недоступно */ }
   prefs.num = cleanNum(prefs.num) || randomNum(); prefs.name = cleanName(prefs.name); prefs.on = prefs.on !== false;
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch (e) { /* хранилище недоступно */ } };
@@ -74,6 +74,11 @@ export function createNet(d: NetDeps) {
   }
   if (voiceC) voiceC.addEventListener('change', () => setVoice(voiceC.checked));
   if (muteB) muteB.addEventListener('click', () => voice.setMuted(!voice.muted));
+  // громкость собеседников: своя, от галки «Звук» и громкости игры не зависит
+  const volI = $('net-vol'), volV = $('v-net-vol');
+  const showVol = () => { const v = Math.max(0, Math.min(150, +prefs.voiceVol || 0)); prefs.voiceVol = v; voice.setVolume(v / 100); if (volI) volI.value = String(v); if (volV) volV.textContent = v + '%'; };
+  if (volI) volI.addEventListener('input', () => { prefs.voiceVol = +volI.value; showVol(); save(); });
+  showVol();
   if (chip) chip.addEventListener('click', () => { const p = $('panel'); if (p && card) { p.classList.add('open'); card.scrollIntoView({ block: 'start' }); } });
   // «Говорить»: первое нажатие включает голосовую связь и спрашивает микрофон
   function talk(on: boolean) {

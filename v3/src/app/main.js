@@ -672,6 +672,42 @@ $('q-seg').addEventListener('click', (e) => {
   const q = e.target.dataset && e.target.dataset.q; if (!q) return;
   prefs.quality = q; savePrefs(); setLevel(q === 'auto' ? autoLevel : q);
 });
+// ---------- мягкая подсказка: через несколько минут свободного плавания, один раз ----------
+// Предлагает то, что новичок сам не найдёт: высокое качество и позвать друга на общую воду.
+// ?tip=1 показывает её через три секунды и каждый раз: чтобы посмотреть, как она выглядит
+const TIP_KEY = 'laser3d3.tip', TIP_TRY = /[?&]tip=1/.test(location.search), TIP_AFTER = TIP_TRY ? 3 : 150;
+let tipAcc = 0, tipState = /[?&]utm_source=selftest/.test(location.search) || navigator.webdriver ? 'off' : 'wait';
+try { if (localStorage.getItem(TIP_KEY)) tipState = 'off'; } catch (e) { /* хранилище недоступно: покажем один раз за заход */ }
+if (TIP_TRY) tipState = 'wait';
+function tipClose(how) { if (tipState !== 'open') return; tipState = 'off'; $('tip').hidden = true; if (how) stats.track('tip', { a: how }); }
+function tipTick(dt) {
+  if (tipState !== 'wait' || mode !== 'free' || ctl.paused || document.hidden || state.capsized) return;
+  tipAcc += Math.min(dt, 0.1);
+  if (tipAcc < TIP_AFTER) return;
+  const inv = $('net-invite'); if ((inv && !inv.hidden) || $('panel').classList.contains('open')) return;      // не поверх другого окошка
+  const high = level === 'high' || !(perf.fps >= 50);       // тем, у кого и так тормозит, высокое качество не предлагаем
+  $('tip-quality').hidden = high;
+  $('tip-text').textContent = (high ? 'Ходить' : 'Море красивее на высоком качестве. А ходить') + ' под парусом интереснее вдвоём: позовите друга, вы увидите лодки друг друга и сможете говорить голосом.';
+  const touch = $('touch'); if (touch && getComputedStyle(touch).display !== 'none') $('tip').style.bottom = touch.offsetHeight + 10 + 'px';
+  $('tip').hidden = false; tipState = 'open';
+  try { localStorage.setItem(TIP_KEY, String(Date.now())); } catch (e) { /* не страшно */ }
+  stats.track('tip', { a: 'show' });
+}
+$('tip-x').addEventListener('click', () => tipClose('close'));
+$('tip-quality').addEventListener('click', () => {
+  $('q-seg').querySelector('[data-q=high]').click(); $('tip-quality').hidden = true; stats.track('tip', { a: 'quality' });
+  toast('Качество: высокое. Если станет тормозить, верните «Авто» в настройках', false, 4200);
+  if ($('tip-share').hidden) tipClose();
+});
+$('tip-share').addEventListener('click', async () => {
+  const url = location.origin + location.pathname, text = 'Пойдём походим под парусом вместе: тренажёр швертбота «Лазер», прямо в браузере';
+  stats.track('tip', { a: 'share' });
+  try {
+    if (navigator.share && isTouch) await navigator.share({ title: 'Лазер 3D', text, url });
+    else { await navigator.clipboard.writeText(url); toast('Ссылка скопирована. Отправьте её другу и заходите вместе', false, 4200); }
+  } catch (e) { if (e && e.name === 'AbortError') return; toast('Ссылка для друга: ' + url, false, 7000); }
+  $('tip-share').hidden = true; if ($('tip-quality').hidden) tipClose();
+});
 function showSky() { for (const b of $('sky-seg').children) b.classList.toggle('active', b.dataset.sky === prefs.sky); }
 $('sky-seg').addEventListener('click', (e) => { const k = e.target.dataset && e.target.dataset.sky; if (!k) return; prefs.sky = k; savePrefs(); world.setSky(k); showSky(); });
 $('soundOn').checked = prefs.sound;
@@ -736,6 +772,7 @@ function simulate(dt) {
 function frame() {
   requestAnimationFrame(frame);
   const rawDt = clock.getDelta();
+  tipTick(rawDt);
   adaptQuality(rawDt);
   if (layoutDirty) { layoutDirty = false; resize(); }
   const dt = Math.min(0.05, rawDt);

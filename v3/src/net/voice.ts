@@ -20,7 +20,7 @@ export function createVoice(deps: VoiceDeps) {
   let ctx: AudioContext | null = null, master: GainNode | null = null;
   let mic: MediaStream | null = null, micTimer: any = 0, asking = false;
   const api = {
-    enabled: false, talking: false, muted: false, mic: 'none' as 'none' | 'asking' | 'ok' | 'denied',
+    enabled: false, talking: false, muted: false, volume: 1, mic: 'none' as 'none' | 'asking' | 'ok' | 'denied',
     supported: typeof RTCPeerConnection !== 'undefined' && !!(typeof navigator !== 'undefined' && navigator.mediaDevices && navigator.mediaDevices.getUserMedia),
     links,
     /** Включить приём: вызывать из обработчика нажатия, иначе браузер не даст играть звук. */
@@ -30,7 +30,7 @@ export function createVoice(deps: VoiceDeps) {
       try { ctx = ctx || new AC(); } catch (e) { return false; }
       if (ctx!.state === 'suspended') ctx!.resume().catch(() => {});
       if (!master) { master = ctx!.createGain(); master.connect(ctx!.destination); }
-      master.gain.value = api.muted ? 0 : 1;
+      master.gain.value = api.muted ? 0 : api.volume;
       api.enabled = true; deps.changed(); return true;
     },
     disable() {
@@ -38,7 +38,9 @@ export function createVoice(deps: VoiceDeps) {
       api.enabled = false; api.setTalking(false); for (const id of [...links.keys()]) hangup(id, true);
       dropMic(); deps.changed();
     },
-    setMuted(v: boolean) { api.muted = v; if (master && ctx) master.gain.setTargetAtTime(v ? 0 : 1, ctx.currentTime, 0.03); deps.changed(); },
+    setMuted(v: boolean) { api.muted = v; if (master && ctx) master.gain.setTargetAtTime(v ? 0 : api.volume, ctx.currentTime, 0.03); deps.changed(); },
+    /** Громкость собеседников: 1 — как есть, до 1.5 — громче. От звуков игры не зависит. */
+    setVolume(v: number) { api.volume = Math.max(0, Math.min(1.5, v)); if (master && ctx && !api.muted) master.gain.setTargetAtTime(api.volume, ctx.currentTime, 0.03); },
     /** Нажали или отпустили «говорить». */
     setTalking(on: boolean) {
       if (on && !api.enabled) return;
