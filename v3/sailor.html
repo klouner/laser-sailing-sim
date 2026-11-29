@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Лазер 3D · версия 3 · матрос</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #6f8aa5; overflow: hidden; font: 14px/1.4 system-ui, sans-serif; }
+  canvas { width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
+  #panel { position: fixed; left: 12px; top: 12px; padding: 10px 12px; background: rgba(12, 14, 18, .82); color: #fff; border-radius: 8px; max-width: 300px; }
+  #panel button { margin: 3px 3px 3px 0; padding: 6px 10px; border: 0; border-radius: 6px; background: #2b3340; color: #fff; font: inherit; cursor: pointer; }
+  #panel button.on { background: #2f6df6; } #info { margin-top: 6px; opacity: .85; white-space: pre-line; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="panel"><b>Матрос: проверка поз</b><div id="poses"></div>
+  <label><input id="spin" type="checkbox" checked> камера крутится</label> <label><input id="fp" type="checkbox"> без головы</label> <label><input id="marks" type="checkbox" checked> цели</label>
+  <div id="info">Загрузка…</div></div>
+<script type="module" src="/src/sailorDemo.ts"></script>
+</body>
+</html>

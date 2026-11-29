@@ -1,0 +1,25 @@
+{
+  "name": "laser-3d-v3",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "models": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python blender/build_boat.py",
+    "models:committee": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python blender/build_committee.py",
+    "models:sailor": "/Applications/Blender.app/Contents/MacOS/Blender --background --python blender/build_sailor.py"
+  },
+  "dependencies": {
+    "@babylonjs/core": "9.38.0",
+    "@babylonjs/loaders": "9.38.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "7.0.2",
+    "vite": "8.4.0",
+    "vitest": "5.1.2"
+  }
+}

@@ -25,8 +25,25 @@ jobs:
       - uses: actions/configure-pages@v5
         with:
           enablement: true
+      # Версия 3 собирается: TypeScript и Vite. Версии 1 и 2 выкладываются как есть.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: v3/package-lock.json
+      - name: Сборка версии 3
+        run: |
+          cd v3
+          npm ci
+          npm test
+          npm run build
+      - name: Сборка сайта
+        run: |
+          mkdir _site
+          rsync -a --exclude .git --exclude _site --exclude v3 --exclude node_modules ./ _site/
+          cp -r v3/dist _site/v3
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: _site
       - id: deployment
         uses: actions/deploy-pages@v4
