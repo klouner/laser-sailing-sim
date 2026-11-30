@@ -69,7 +69,8 @@ describe('берег и камни', () => {
 });
 
 describe('цвета паруса', () => {
-  it('белый первый, бордовый в списке, названия ссылки понимаются', () => {
+  it('белый первый, бургунди секретный и стоит вторым, названия ссылки понимаются', () => {
+    expect(SAIL_COLORS[1]).toMatchObject({ id: 'burgundy', name: 'Бургунди', secret: true }); expect(SAIL_COLORS.filter((c) => c.secret).length).toBe(1);
     expect(SAIL_COLORS[0].id).toBe('white'); expect(sailIndex('burgundy')).toBe(1); expect(sailIndex('BURGUNDY')).toBe(1); expect(sailIndex(3)).toBe(3); expect(sailIndex('3')).toBe(3);
     for (const bad of ['нет', -1, 99, 1.5, null, undefined, {}]) expect(sailIndex(bad)).toBe(0);
     expect(SAIL_COLORS.length).toBeLessThanOrEqual(32);                 // сервер пропускает номера 0..31

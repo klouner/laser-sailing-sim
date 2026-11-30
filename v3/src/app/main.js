@@ -39,15 +39,18 @@ const LEVELS = {
   high: { maxDpr: Math.min(DEVICE_DPR, DENSE ? 2.5 : 2), minDpr: Math.min(DEVICE_DPR, DENSE ? 1.75 : 1), shadow: 2048, fx: 2 },
 };
 const LEVEL_NAME = { low: 'низкое', med: 'среднее', high: 'высокое' };
-const prefs = { quality: 'auto', fps: false, sound: true, volume: 60, sky: 'morning', fleet: true, sail: 0 };
+const prefs = { quality: 'auto', fps: false, sound: true, volume: 60, sky: 'morning', fleet: true, sail: 0, secret: [] };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('laser3d3.view') || '{}')); } catch (e) {}
 if (!LEVELS[prefs.quality]) prefs.quality = 'auto';
 const savePrefs = () => { try { localStorage.setItem('laser3d3.view', JSON.stringify(prefs)); } catch (e) {} };
 // Цвет паруса: из настроек или из ссылки вида ?sail=burgundy. Ссылка запоминается на устройстве.
 // Золотой парус ссылкой не взять: он открывается, когда найдены все места акватории.
 const placesFound = () => { try { return (JSON.parse(localStorage.getItem('laser3d3.places') || '{}').found | 0) === ALL_PLACES; } catch (e) { return false; } };
-prefs.sail = sailIndex(prefs.sail);
-{ const q = /[?&]sail=([a-z0-9]+)/i.exec(location.search); if (q) { const i = sailIndex(q[1]); if (!SAIL_COLORS[i].locked || placesFound()) { prefs.sail = i; savePrefs(); } } }
+// Секретного цвета в меню нет: он появляется только на устройстве, где открыли ссылку с ним.
+prefs.sail = sailIndex(prefs.sail); if (!Array.isArray(prefs.secret)) prefs.secret = [];
+const secretOpen = (c) => !c.secret || prefs.secret.includes(c.id);
+if (!secretOpen(SAIL_COLORS[prefs.sail])) prefs.secret.push(SAIL_COLORS[prefs.sail].id);      // выбран раньше, чем цвет стал секретным: остаётся
+{ const q = /[?&]sail=([a-z0-9]+)/i.exec(location.search); if (q) { const i = sailIndex(q[1]), c = SAIL_COLORS[i]; if (!c.locked || placesFound()) { prefs.sail = i; if (c.secret && !prefs.secret.includes(c.id)) prefs.secret.push(c.id); savePrefs(); } } }
 if (SAIL_COLORS[prefs.sail].locked && !placesFound()) prefs.sail = 0;
 const sailColor = () => (prefs.sail > 0 ? SAIL_COLORS[prefs.sail].hex : undefined);
 const audio = createAudio(), sound = { aws: 0, speed: 0, luff: 0, sheet: 45, slam: 0, paused: false };
@@ -103,7 +106,7 @@ const places = createPlaces({ labels, toast: (a, b, c) => toast(a, b, c), audio,
 // ---------- цвет паруса ----------
 const sailBtns = SAIL_COLORS.map((c, i) => {
   const b = document.createElement('button'); b.type = 'button'; b.style.setProperty('--c', c.hex); b.setAttribute('aria-label', c.name);
-  b.addEventListener('click', () => setSail(i)); $('sail-seg').appendChild(b); return b;
+  b.hidden = !secretOpen(c); b.addEventListener('click', () => setSail(i)); $('sail-seg').appendChild(b); return b;
 });
 function showSail() {
   sailBtns.forEach((b, i) => { const lock = !!SAIL_COLORS[i].locked && !places.all; b.classList.toggle('active', i === prefs.sail); b.classList.toggle('locked', lock); b.title = SAIL_COLORS[i].name + (lock ? ': откроется, когда найдёте все места акватории' : ''); });

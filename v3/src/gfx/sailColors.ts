@@ -1,9 +1,10 @@
 // Цвета паруса на выбор. Белый — парус класса; остальные для того, чтобы узнавать друг друга на общей воде.
 // Номер в списке уходит на сервер общей акватории, поэтому порядок менять нельзя: только дописывать в конец.
-export interface SailColor { id: string; name: string; hex: string; locked?: boolean }
+// secret — цвета нет в меню: он появляется только на устройстве, где открыли ссылку ?sail=<id>.
+export interface SailColor { id: string; name: string; hex: string; locked?: boolean; secret?: boolean }
 export const SAIL_COLORS: SailColor[] = [
   { id: 'white', name: 'Белый', hex: '#eeeeea' },
-  { id: 'burgundy', name: 'Бордовый', hex: '#7b1e30' },
+  { id: 'burgundy', name: 'Бургунди', hex: '#7b1e30', secret: true },
   { id: 'navy', name: 'Синий', hex: '#21407f' },
   { id: 'teal', name: 'Бирюзовый', hex: '#178a91' },
   { id: 'green', name: 'Зелёный', hex: '#2f8a4c' },
