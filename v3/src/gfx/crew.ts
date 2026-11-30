@@ -3,6 +3,7 @@
 import * as B from './babylon.js';
 import { createSailor } from '../model/sailor.js';
 import { loadSailor, type SailorPose } from './sailorRig';
+import { modelBytes } from './assets';
 import type { P3 } from './rope';
 
 export interface CrewResult { extTip: P3; sheetEnd: P3; sheetSag: number }
@@ -15,7 +16,6 @@ export interface Crew {
 const V = () => ({ x: 0, y: 0, z: 0 });
 const set = (a: P3, b: P3) => { a.x = b.x; a.y = b.y; a.z = b.z; };
 const limb = () => ({ a: V(), b: V(), c: V(), d: V() });
-const URL = `${import.meta.env.BASE_URL}models/sailor.glb`;
 
 export function createCrew(scene: any, hull: any, shape: any, o: { player: boolean; reg: (m: any, o?: object) => void; env: any }): Crew | null {
   // приёмник позы: тот же интерфейс, что был у манекена версии 2, но вместо вершин запоминает суставы
@@ -56,7 +56,8 @@ export function createCrew(scene: any, hull: any, shape: any, o: { player: boole
     },
     eye(out) { return rig ? rig.eye(out) : out.set(-0.5, 1.0, 0.4); },
   };
-  loadSailor(scene, URL, holder).then((r) => {
+  // модель матроса одна на все лодки: скачивается один раз, после лодки ученика
+  modelBytes('sailor.glb', true).then((bytes) => loadSailor(scene, bytes, holder)).then((r) => {
     rig = r; crew.ready = true;
     for (const m of r.meshes) { m.isPickable = false; m.alwaysSelectAsActiveMesh = true; o.reg(m, { cast: true, receive: true, reflect: true }); }
   }).catch((e) => console.warn('матрос не загрузился:', e.message));

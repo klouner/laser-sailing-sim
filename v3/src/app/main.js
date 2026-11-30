@@ -1,6 +1,7 @@
 // Лазер 3D, версия 2: приложение. Сцену рисует Babylon.js (js/gfx), физика и логика общие с первой версией.
 import { createWorld, SKIES } from '../gfx/world.js';
 import { createBoat, preloadBoats } from '../gfx/boat';
+import { holdBackground, releaseBackground } from '../gfx/assets';
 import { createCameraRig, createLabels, VectorArrow, createSpray } from '../gfx/view.js';
 import { V3, clamp } from './vec.js';
 import { createState, defaultControls, step, settleRig, norm180, norm360, compassName, optimalSheet, KN, PHYS_DT, BOAT } from '../physics/physics';
@@ -59,7 +60,8 @@ const camera = world.camera;
 const stats = initAnalytics({ gl: world.engine._gl, state: () => ({ app: 'v3', fps: Math.round(perf.fps), quality: level, mode: mode === 'lesson' && lessons.run.lesson ? 'lesson:' + lessons.run.lesson.id : mode, cam: camMode }) });
 
 const env = createEnvironment();   // волны и порывы: общие для физики, качки и шейдеров
-await preloadBoats(world.scene, 3);   // модели из Blender: лодка ученика и три лодки соперников
+holdBackground();                    // до первого кадра качается только лодка ученика: остальное подождёт (gfx/assets.ts)
+await preloadBoats(world.scene, 0);   // модель из Blender: лодка ученика; соперников догружает fleet.js
 const boat = createBoat(world, env);
 const spray = createSpray(world, env);
 const sprayE = { x: 0, z: 0, fx: 0, fz: -1, sx: 1, sz: 0, vx: 0, vz: 0, heave: 0, sf: 0, speed: 0 };
@@ -832,4 +834,4 @@ showQuality(); showFps(); showSky(); world.setEffects(QUALITY.fx, QUALITY.shadow
 document.addEventListener('click', (e) => { const a = e.target.closest && e.target.closest('a[data-ver]'); if (a) stats.track('version', { from: 3, to: +a.dataset.ver, via: 'link' }); });
 $('ver').textContent = 'Версия 3, сборка ' + (typeof __BUILD__ !== 'undefined' ? __BUILD__ : '?') + '.';
 frame();
-requestAnimationFrame(() => $('loading').classList.add('hide'));
+requestAnimationFrame(() => { $('loading').classList.add('hide'); releaseBackground(); });

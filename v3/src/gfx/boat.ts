@@ -3,7 +3,8 @@
 // Оси лодки: x вперёд, y вверх, z на правый борт; сцена правая, как в физике.
 import * as B from './babylon.js';
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader';
-import '@babylonjs/loaders/glTF/2.0';
+import './gltf';
+import { modelBytes, breathe } from './assets';
 import * as PHYS from '../physics/physics.ts';
 import { Rope } from './rope';
 import { sailTexture, stickerTexture, type SailMeta } from './sailTexture';
@@ -23,18 +24,17 @@ const pool: { full: any[]; lod: any[]; meta: BoatMeta | null } = { full: [], lod
 
 /** Загружает модели заранее: createBoat остаётся синхронным, как в версии 2. nLod — сколько лодок соперников понадобится. */
 export async function preloadBoats(scene: any, nLod: number): Promise<void> {
-  const buf = async (name: string) => new Uint8Array(await (await fetch(URL_BASE + name)).arrayBuffer());
-  const [meta, full, lod] = await Promise.all([fetch(URL_BASE + 'boat.json').then((r) => r.json()), buf('boat.glb'), nLod ? buf('boat_lod.glb') : null]);
+  // лодка ученика нужна для первого кадра и качается одна; облегчённые лодки соперников — после неё (см. assets.ts)
+  const [meta, full] = await Promise.all([fetch(URL_BASE + 'boat.json').then((r) => r.json()), modelBytes('boat.glb')]);
   pool.meta = meta;
-  const load = (data: Uint8Array) => LoadAssetContainerAsync(data, scene, { pluginExtension: '.glb' });
-  pool.full.push(await load(full));
-  if (lod) for (let i = 0; i < nLod; i++) pool.lod.push(await load(lod));
+  pool.full.push(await LoadAssetContainerAsync(full, scene, { pluginExtension: '.glb' }));
+  if (nLod) await preloadLod(scene, nLod);
 }
 
 /** Ещё n облегчённых лодок в запас: в общей акватории число чужих лодок заранее неизвестно. */
 export async function preloadLod(scene: any, n = 1): Promise<void> {
-  const data = new Uint8Array(await (await fetch(URL_BASE + 'boat_lod.glb')).arrayBuffer());
-  for (let i = 0; i < n; i++) pool.lod.push(await LoadAssetContainerAsync(data, scene, { pluginExtension: '.glb' }));
+  const data = await modelBytes('boat_lod.glb', true);        // файл один на всех, скачивается один раз
+  for (let i = 0; i < n; i++) { pool.lod.push(await LoadAssetContainerAsync(data, scene, { pluginExtension: '.glb' })); await breathe(); }
 }
 
 // ---------- подводная часть: всё, что ниже воды у лодки, уходит в цвет толщи ----------
@@ -352,6 +352,6 @@ export function createBoat(world: any, env: any, opts: { player?: boolean; num?:
   api.eyeLocal = (v: any) => (crew && crew.ready ? crew.eye(v) : v.copyFrom(eyeTmp));
   api.toWorld = (v: any, out: any) => B.Vector3.TransformCoordinatesToRef(v, hull.computeWorldMatrix(true), out);
   api.deckY = () => S.mastBase.y;
-  api.dbg = { ctx, tip, pivotHull, get crew() { return crew; } };      // для проверок: суставы матроса и точки удлинителя в осях лодки
+  api.dbg = { ctx, tip, pivotHull, shape, board, get crew() { return crew; } };      // для проверок: суставы матроса и точки удлинителя в осях лодки
   return api;
 }

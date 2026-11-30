@@ -8,7 +8,7 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader';
-import '@babylonjs/loaders/glTF/2.0';
+import './gltf';
 
 export type P = { x: number; y: number; z: number };
 /** Рука: плечо, локоть, кисть; grip — единичное направление предмета, зажатого в кулаке. */
@@ -85,8 +85,9 @@ function arc(from: Vector3, to: Vector3, out: Quaternion): Quaternion {
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const WRIST_MAX = 1.45;
 
-export async function loadSailor(scene: Scene, url: string, parent: TransformNode | null): Promise<SailorRig> {
-  const box = await LoadAssetContainerAsync(url, scene);
+/** src — адрес файла или уже скачанные байты модели (так в игре: один файл на всех матросов). */
+export async function loadSailor(scene: Scene, src: string | ArrayBufferView, parent: TransformNode | null): Promise<SailorRig> {
+  const box = await LoadAssetContainerAsync(src, scene, typeof src === 'string' ? undefined : { pluginExtension: '.glb' });
   box.addAllToScene();
   const nodes = new Map<string, TransformNode>();
   for (const n of [...box.transformNodes, ...box.meshes]) nodes.set(n.name, n as TransformNode);

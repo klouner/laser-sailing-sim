@@ -54,3 +54,21 @@ describe('знаки', () => {
     a.setEnabled(false); expect(a.bob.getChildMeshes().every((x) => !x.isEnabled())).toBe(true);
   });
 });
+
+// Сайт отдаёт сжатые копии моделей (*.glb.gz): они должны разворачиваться ровно в исходные файлы.
+// Упал этот тест — после пересборки модели не запущен npm run models:pack.
+describe('сжатые копии моделей', () => {
+  it('есть у каждой модели и совпадают с ней байт в байт', async () => {
+    const { readdirSync, readFileSync } = await import('node:fs');
+    const { gunzipSync } = await import('node:zlib');
+    const dir = new URL('../public/models/', import.meta.url);
+    const names = readdirSync(dir).filter((f) => f.endsWith('.glb'));
+    expect(names.length).toBeGreaterThanOrEqual(5);
+    for (const name of names) {
+      const src = readFileSync(new URL(name, dir)), gz = readFileSync(new URL(name + '.gz', dir));
+      expect(gunzipSync(gz).equals(src), name).toBe(true);
+      expect(gz.length, name).toBeLessThan(src.length * 0.6);
+    }
+  });
+});
+

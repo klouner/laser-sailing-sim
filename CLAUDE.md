@@ -39,6 +39,7 @@
 ## Как выпускать версию 3
 
 1. После правки моделей: `cd v3 && npm run models` (лодка), остальные скрипты в `v3/blender/` запускаются так же через Blender.
+   Скрипты сами обновляют сжатые копии `public/models/*.glb.gz`, которые отдаёт сайт; вручную это делает `npm run models:pack`.
 2. После правки физики: `node tools/calibrate.ts` (сверка с опубликованными данными), `node tools/polar.ts > src/physics/polar.ts`,
    проверки поведения `node tools/phys/*.mjs`. Если изменилась скорость лодки, поднять `API.ver` в `src/app/config.js` и ключ таблицы в `src/app/leaderboard.js` (сейчас 301).
 3. `npm test && npm run build`.

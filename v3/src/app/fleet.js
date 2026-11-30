@@ -1,7 +1,7 @@
 // Соперники: три лазера ходят по дистанции сами. Физика у них та же, что у лодки ученика, шкотом и
 // откренкой управляет тот же автоматический матрос; рулит простой штурман: лавировка по лэйлайнам к наветренному
 // знаку, спуск к линии и снова наверх. В гонке они проходят стартовую процедуру и стартуют по сигналу.
-import { createBoat } from '../gfx/boat';
+import { createBoat, preloadLod } from '../gfx/boat';
 import { createState, defaultControls, step, settleRig, norm180, PHYS_DT } from '../physics/physics';
 import { COURSE } from './course.js';
 
@@ -12,9 +12,8 @@ export function createFleet(world, env, n = 3) {
   const boats = [];
   let enabled = true, wasRace = false;
   for (let i = 0; i < n; i++) {
-    const gfx = createBoat(world, env, { player: false, num: NUMS[i][0], bow: NUMS[i][1], res: 0.5 });
     const state = createState(), ctl = defaultControls(); ctl.gusts = false; ctl.autoSheet = true;
-    boats.push({ gfx, state, ctl, i, num: NUMS[i][0], leg: 'up', tack: i % 2 ? 1 : -1, lastTack: -99, acc: 0, go: 10 + 3 * i, gateX: -8 + 8 * i });
+    boats.push({ gfx: null, state, ctl, i, num: NUMS[i][0], leg: 'up', tack: i % 2 ? 1 : -1, lastTack: -99, acc: 0, go: 10 + 3 * i, gateX: -8 + 8 * i });
   }
   const put = (b, x, z, heading, leg, windFrom) => {
     const s = b.state; Object.assign(s, createState()); s.x = x; s.z = z; s.heading = (heading + 360) % 360; s.vf = 2;
@@ -126,11 +125,23 @@ export function createFleet(world, env, n = 3) {
       // далёкие лодки перестраивают парус, снасти и матроса не каждый кадр
       b.touching = b.touchNow;
       const every = api.economy ? (d < 30 ? 2 : 5) : (d < 30 ? 1 : d < 80 ? 2 : 4), full = (frame + b.i) % every === 0;
-      b.gfx.update(b.state, b.state.out, b.ctl, paused ? 0 : dt + (full ? b.lagSum || 0 : 0), t, env, !full);
+      if (b.gfx) b.gfx.update(b.state, b.state.out, b.ctl, paused ? 0 : dt + (full ? b.lagSum || 0 : 0), t, env, !full);
       b.lagSum = full ? 0 : (b.lagSum || 0) + dt;
     }
   }
-  function setEnabled(v) { enabled = v; for (const b of boats) b.gfx.root.setEnabled(v); }
+  function setEnabled(v) { enabled = v; for (const b of boats) if (b.gfx) b.gfx.root.setEnabled(v); }
+  // Модели соперников не задерживают запуск: они догружаются после первого кадра и встают на воду по одной.
+  // Сами лодки идут по дистанции с первой секунды, просто пока не нарисованы.
+  (async () => {
+    for (const b of boats) {
+      while (!enabled) await new Promise((r) => setTimeout(r, 400));     // в общей акватории соперники скрыты: их модели не нужны, пока не понадобятся
+      await preloadLod(world.scene, 1);
+      b.gfx = createBoat(world, env, { player: false, num: b.num, bow: NUMS[b.i][1], res: 0.5 });
+      b.gfx.root.setEnabled(enabled); b.lagSum = 0;
+      b.gfx.update(b.state, b.state.out, b.ctl, 0, 0, env, false);
+      await new Promise((r) => setTimeout(r, 60));
+    }
+  })().catch((e) => console.warn('соперники не загрузились:', e && e.message));
   // первый кадр: у лодок должен быть посчитан state.out
   for (const b of boats) step(b.state, b.ctl, PHYS_DT, null);
   const api = { boats, update, setEnabled, wake: null, contact: null, economy: false, get enabled() { return enabled; } };

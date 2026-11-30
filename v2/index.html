@@ -317,7 +317,7 @@
 <script>
 // Окошко «вышла версия 3» и отметка переходов между версиями. Закрытие запоминается; при заходе с utm_source=selftest окошко не показывается.
 (function () {
-  var FROM = 2, KEY = 'laser3d.v3note';
+  var FROM = 2, KEY = 'laser3d.v3note2';
   document.addEventListener('click', function (e) {
     var a = e.target.closest && e.target.closest('a[data-ver]'); if (!a) return;
     try { window.__sim.stats.track('version', { from: FROM, to: +a.dataset.ver, via: a.dataset.via || 'link' }); } catch (err) {}
@@ -327,7 +327,7 @@
   var save = function () { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (err) {} };
   el.querySelector('.vnote-go').addEventListener('click', function () { st.closed = 1; save(); });
   el.querySelector('.vnote-x').addEventListener('click', function () { el.hidden = true; st.closed = 1; save(); });
-  if (/[?&]utm_source=selftest(&|$)/.test(location.search) || st.closed || (st.shown || 0) >= 3) return;
+  if (/[?&]utm_source=selftest(&|$)/.test(location.search) || st.closed) return;
   var app = document.getElementById('app'), touch = document.getElementById('touch');
   // на телефоне окошко стоит прямо над блоком управления и прячется вместе с ним, когда открыты настройки
   function place() {
@@ -335,11 +335,18 @@
     if (el.parentNode !== parent) parent.appendChild(el);
     el.classList.toggle('in-touch', mobile);
   }
-  setTimeout(function () {
-    place(); el.hidden = false; st.shown = (st.shown || 0) + 1; save();
-    window.addEventListener('resize', function () { if (!el.hidden) place(); });
-    setTimeout(function () { el.hidden = true; }, 30000);      // само уходит через полминуты, до трёх показов
-  }, 3500);
+  // Показывается, когда тренажёр загрузился и вкладка на виду, каждый заход, пока посетитель сам не закроет или не перейдёт.
+  var loading = document.getElementById('loading'), tries = 0;
+  var ready = function () { return (!loading || loading.classList.contains('hide') || loading.hidden) && !document.hidden; };
+  var timer = setInterval(function () {
+    if (!ready() && ++tries < 240) return;
+    clearInterval(timer);
+    setTimeout(function () {
+      place(); el.hidden = false; st.shown = (st.shown || 0) + 1; save();
+      window.addEventListener('resize', function () { if (!el.hidden) place(); });
+      setTimeout(function () { el.hidden = true; }, 45000);      // само уходит через 45 секунд, в следующий заход появится снова
+    }, 2500);
+  }, 500);
 })();
 </script>
 </body>

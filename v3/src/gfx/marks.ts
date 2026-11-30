@@ -4,7 +4,8 @@
 import * as B from './babylon.js';
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader';
 import type { AssetContainer } from '@babylonjs/core/assetContainer';
-import '@babylonjs/loaders/glTF/2.0';
+import './gltf';
+import { modelBytes } from './assets';
 import type { WorldLike } from './committee';
 
 export type MarkKind = 'cylinder' | 'tetra';
@@ -18,10 +19,10 @@ export const MARK_FLAG_Y = 3.18;
 export const MARK_RADIUS: Record<MarkKind, number> = { cylinder: 0.52, tetra: 0.75 };
 
 const libs = new WeakMap<B.Scene, Promise<AssetContainer>>();
-function library(scene: B.Scene, src: string | ArrayBufferView): Promise<AssetContainer> {
+function library(scene: B.Scene, src: string | ArrayBufferView | Promise<ArrayBufferView>): Promise<AssetContainer> {
   let p = libs.get(scene);
   if (!p) {
-    p = LoadAssetContainerAsync(src, scene, typeof src === 'string' ? undefined : { pluginExtension: '.glb' }).then((box) => {
+    p = Promise.resolve(src).then((s) => LoadAssetContainerAsync(s, scene, typeof s === 'string' ? undefined : { pluginExtension: '.glb' })).then((box) => {
       box.addAllToScene();
       for (const n of box.transformNodes) if (n.name === 'mark_cylinder' || n.name === 'mark_tetra') n.setEnabled(false);    // образцы: на воду идут их копии
       return box;
@@ -31,7 +32,7 @@ function library(scene: B.Scene, src: string | ArrayBufferView): Promise<AssetCo
   return p;
 }
 
-export function makeMark(world: WorldLike, rgb: number[], kind: MarkKind = 'cylinder', src: string | ArrayBufferView = `${import.meta.env.BASE_URL}models/marks.glb`): Mark {
+export function makeMark(world: WorldLike, rgb: number[], kind: MarkKind = 'cylinder', src?: string | ArrayBufferView | Promise<ArrayBufferView>): Mark {
   const scene = world.scene, node = new B.TransformNode('mark', scene), bob = new B.TransformNode('bob', scene); bob.parent = node;
   let flagG: B.TransformNode | null = null;
   if (kind === 'cylinder') { flagG = new B.TransformNode('flag', scene); flagG.parent = bob; flagG.position.y = MARK_FLAG_Y; }
@@ -40,7 +41,7 @@ export function makeMark(world: WorldLike, rgb: number[], kind: MarkKind = 'cyli
   const beam = B.CreateCylinder('beam', { diameterBottom: 2.4, diameterTop: 1.2, height: 14, tessellation: 24, cap: B.Mesh.NO_CAP }, scene);
   beam.material = beamMat; beam.parent = bob; beam.position.y = 7; beam.isPickable = false;
 
-  const ready = library(scene, src).then((box) => {
+  const ready = library(scene, src ?? modelBytes('marks.glb', true)).then((box) => {
     const tpl = box.transformNodes.find((n) => n.name === 'mark_' + kind);
     if (!tpl) throw new Error(`В модели знаков нет узла «mark_${kind}»`);
     const inst = tpl.clone('mark_' + kind + '_copy', bob);

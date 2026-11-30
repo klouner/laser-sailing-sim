@@ -4,7 +4,8 @@
 import * as B from './babylon.js';
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader';
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
-import '@babylonjs/loaders/glTF/2.0';
+import './gltf';
+import { modelBytes } from './assets';
 
 export interface WorldLike {
   scene: B.Scene;
@@ -33,12 +34,12 @@ export const COMMITTEE_SIZE = { length: 7.2, bow: 3.75, stern: -4.25, halfBeam: 
 
 const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-export function makeCommittee(world: WorldLike, src: string | ArrayBufferView = `${import.meta.env.BASE_URL}models/committee.glb`): Committee {
+export function makeCommittee(world: WorldLike, src: string | ArrayBufferView | Promise<ArrayBufferView> = modelBytes('committee.glb', true)): Committee {
   const scene = world.scene, node = new B.TransformNode('rc', scene), bob = new B.TransformNode('rcBob', scene); bob.parent = node;
   const flags = new Map<FlagKey, Flag>(), anchors: Record<string, B.TransformNode> = {};
   const hoist: Record<FlagKey, number> = { line: 1, cls: 0, P: 0, X: 0, rus: 1 };       // 0 — флаг спущен, 1 — поднят до места
 
-  const ready = LoadAssetContainerAsync(src, scene, typeof src === 'string' ? undefined : { pluginExtension: '.glb' }).then((box) => {
+  const ready = Promise.resolve(src).then((s) => LoadAssetContainerAsync(s, scene, typeof s === 'string' ? undefined : { pluginExtension: '.glb' })).then((box) => {
     box.addAllToScene();
     for (const r of box.rootNodes) r.parent = bob;
     for (const m of box.meshes) {

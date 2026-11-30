@@ -13,7 +13,7 @@ import { ImageProcessingConfiguration } from '@babylonjs/core/Materials/imagePro
 import '@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent';
 import '@babylonjs/core/Morph/morphTargetManager';
 import '@babylonjs/core/Materials/Textures/baseTexture.polynomial';   // рассеянный свет от окружения: без этого тени чёрные
-import '@babylonjs/loaders/glTF/2.0';
+import './gfx/gltf';
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader';
 import type { BoatState } from './physics/physics';
 import { PHYS_DT, createState, defaultControls, norm180, settleRig, step } from './physics/physics';

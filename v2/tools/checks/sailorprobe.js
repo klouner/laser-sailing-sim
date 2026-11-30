@@ -1,7 +1,7 @@
 // Измеритель: матрос против гика, паруса и удлинителя румпеля. Запуск: node probe.js [ветра через запятую]
 const { chromium } = require('playwright');
 (async () => {
-  const browser = await chromium.launch({ args: [] }); const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
+  const browser = await chromium.launch({ channel: 'chromium', args: [] }); const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
   await page.route(/sh38\.ru/, (r) => r.abort());
   const errors = []; page.on('pageerror', e => errors.push(e.message.slice(0, 200)));
   await page.goto((process.env.BASE || 'http://localhost:5173/') + '?nointro', { waitUntil: 'load' }); await page.waitForFunction(() => window.__sim && window.__sim.boat && window.__sim.boat.dbg && window.__sim.boat.dbg.crew && window.__sim.boat.dbg.crew.ready, null, { timeout: 30000 }); await page.waitForTimeout(1500);

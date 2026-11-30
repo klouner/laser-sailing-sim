@@ -33,7 +33,7 @@ function segSeg(p, d, len, a, b, o1, o2) {
 // g — геометрия лодки: { deckAt, cockpitHalfWidth, cockpitSDF, COCKPIT, FLOOR_Y }
 // body — приёмник позы: { begin(), torso(...), arm(...), leg(...) }; в версии 3 это запись суставов для скелета
 export function createSailor(g, body) {
-  const SS = { y: -0.5, x: -0.35, theta: 0.4, crouch: 0, sgn: 0, flip: 0, swap: 1, duck: 0, near: 0, low: 1, evade: 0,
+  const SS = { y: -0.5, x: -0.35, theta: 0.4, crouch: 0, sgn: 0, flip: 0, swap: 1, duck: 0, near: 0, low: 1, evade: 0, back: 0,
     capOn: false, capT: 0, cq: 0, wx: 0, ws: 0, tx: 1, ts: 0, go: 0, stroke: 0, fall: new V3() };
   const P = {
     hip: new V3(), ax: new V3(1, 0, 0), neck: new V3(0, 1, 0), aim: new V3(), shoulder: new V3(), headP: new V3(), knee: new V3(), tmp: new V3(),
@@ -42,6 +42,7 @@ export function createSailor(g, body) {
   const pool = []; let pi = 0;
   const tv = () => (pool[pi] || (pool[pi] = new V3()), pool[pi++]);
   const Yax = new V3(0, 1, 0);
+  const legs = [{ a: new V3(), b: new V3(), c: new V3() }, { a: new V3(), b: new V3(), c: new V3() }];     // ноги этого кадра: их обходит удлинитель румпеля
   // результат кадра: куда поставить голову, куда смотрит удлинитель румпеля, где конец шкота в руке
   const res = { head: new V3(), headYaw: 0, headTilt: 0, headRoll: 0, extTip: new V3(), sheetEnd: new V3(), sheetSag: 0, inWater: false };
   let firstPerson = false;
@@ -206,11 +207,15 @@ export function createSailor(g, body) {
     SS.crouch += ((1 - Math.abs(sv)) - SS.crouch) * Math.min(1, dt * 12);
     const crouch0 = SS.crouch;
     // переходит через кокпит перед румпелем: у самой кормы на пути стоит его конец с шарниром
-    const sx0 = Math.max(SS.x, c.pivotHull.x + 0.22), sx = sx0 + crouch0 * Math.max(0, c.pivotHull.x + 0.40 - sx0);   // и сидит не ближе ладони к шарниру
+    // Сидит не ближе ладони к шарниру румпеля и не вплотную к передней стенке кокпита: ногам нужно место.
+    // Пригибаясь под гик и переходя на другой борт, сдвигается к середине кокпита: впереди шверт, блок шкота и сам шкот.
+    const xF = g.COCKPIT.xFront, sx0 = clamp(SS.x, c.pivotHull.x + 0.22, xF - 0.30);
+    SS.back += (Math.max(crouch0, SS.near) - SS.back) * Math.min(1, dt * 7);
+    const sx = sx0 - SS.back * Math.max(0, sx0 - (xF - 0.72));
     const h = Math.min(1, Math.max(0, (SS.theta - 0.38) / 1.07));   // степень откренивания 0..1
     const dy = g.deckAt(sx), lateral = SS.y, crouch = SS.crouch, floorY = g.FLOOR_Y;
     // Переход на другой борт: матрос разворачивается лицом к носу, пригибается под гик и проходит через кокпит
-    P.hip.set(sx, dy + 0.07 - (0.03 + 0.13 * SS.near) * crouch, lateral);       // под гиком в кокпите приседает ниже
+    P.hip.set(sx, dy + 0.07 - (0.03 + 0.15 * SS.near) * crouch, lateral);       // под гиком в кокпите приседает ниже
     const theta = SS.theta * (1 - crouch) + 0.1 * crouch;
     const dir = P.tmp.set(-0.06 + 1.5 * crouch, Math.cos(theta), sv * Math.sin(theta)).normalize();
     // Гик проходит ниже головы сидящего матроса, выше гика парус. Под гик пригибаются грудью к коленям, лицом к носу.
@@ -245,7 +250,7 @@ export function createSailor(g, body) {
       if (near > 0.02 && low < 8) SS.low = near > 0.9 ? low : Math.min(SS.low, low); else if (SS.near < 0.03) SS.low = 9;
       SS.duck = SS.near;
       if (SS.near > 0.01 && SS.low < 8) {
-        const yT = clamp((SS.low - 0.19 - 0.13 - P.hip.y) / 0.655, 0.05, 1);     // какая высота корпуса остаётся под гиком
+        const yT = clamp((SS.low - 0.14 - 0.13 - P.hip.y) / 0.655, 0.16, 1);     // какая высота корпуса остаётся под гиком
         if (dir.y > yT) { const t = tv().set(Math.sqrt(1 - yT * yT), yT, 0); dir.lerp(t, smoothstep(SS.near, 0, 0.8)).normalize(); }
       }
     }
@@ -280,12 +285,14 @@ export function createSailor(g, body) {
       const hipJ = tv().copy(P.hip).addScaledVector(ax, off * 0.85); hipJ.y -= 0.03; hipJ.z -= sv * 0.07;
       const ftZ = clamp(lateral - sv * 0.62, -0.13, 0.13) - sv * 0.02 * (1 - crouch);
       const ft = tv().set(sx + off * 1.25 * (1 - crouch) + 0.05 + 0.08 * crouch, floorY + 0.075, ftZ * (1 - crouch) + clamp(lateral + leg * 0.3, -half, half) * crouch);
+      ft.x = clamp(ft.x, g.COCKPIT.xBack + 0.12, xF - 0.14);              // стопы внутри кокпита, а не в его стенке
       clampReach(hipJ, ft, THIGH + SHIN - 0.015);
       solveElbow(hipJ, ft, THIGH, SHIN, poleLeg, P.knee);
       // колено не ниже палубы: бедро лежит на борту
       const deckK = g.deckAt(P.knee.x) + (g.cockpitSDF(P.knee.x, P.knee.z) < 0 ? -g.COCKPIT.depth : 0) + 0.085;
       if (P.knee.y < deckK) P.knee.y = deckK;
       const toe = tv().set(ft.x + 0.19 * crouch, ft.y + Math.sin(toeA) * 0.19 * (1 - crouch), ft.z + toeS * Math.cos(toeA) * 0.19 * (1 - crouch));
+      legs[li].a.copy(hipJ); legs[li].b.copy(P.knee); legs[li].c.copy(ft);
       body.leg(li++, hipJ, P.knee, ft, toe, poleLeg);
     }
     // руки
@@ -293,8 +300,13 @@ export function createSailor(g, body) {
     const pivotHull = c.pivotHull, EXT_LEN = c.extLen;
     // Обычный хват: задняя рука держит удлинитель румпеля перед собой, у живота
     const fn = Math.sin(theta), fc = Math.cos(theta);
-    const frontT = tv().copy(P.hip).addScaledVector(dir, 0.2);
-    frontT.x -= 0.16; frontT.y += 0.2 * Math.max(0, fn) + 0.04; frontT.z -= sv * 0.29 * fc;
+    // Удлинитель держат поперёк груди: кисть перед грудью, ближе к переднему плечу, конец удлинителя у этого плеча.
+    // Куда смотрит грудь: внутрь лодки, а когда корпус лежит за бортом — вверх.
+    const chestN = tv().copy(front).addScaledVector(dir, -front.dot(dir)), upP = tv().copy(Yax).addScaledVector(dir, -dir.y);
+    chestN.addScaledVector(upP, Math.max(0, 1 - chestN.length())).normalize();
+    // в виде из кокпита удлинитель держится ниже, у живота: иначе его конец стоит прямо перед глазами
+    const fp = firstPerson ? 1 : 0;
+    const frontT = tv().copy(P.hip).addScaledVector(dir, 0.36 - 0.14 * fp).addScaledVector(chestN, 0.25 + 0.03 * fp).addScaledVector(ax, 0.07);
     frontT.x = Math.max(frontT.x, pivotHull.x + 0.32);     // сидя у самой кормы, руку держит впереди шарнира: удлинитель смотрит вперёд, а не в бок матросу
     // передняя рука: шкот; на фордевинде — участок шкота от блока к гику
     const sheetN = tv();
@@ -323,14 +335,17 @@ export function createSailor(g, body) {
     } else { aim.copy(frontT); P.handB.copy(sheetN); sheetEnd.copy(sheetN); }
     const toWant = tv().copy(aim).sub(pivotHull); const distWant = toWant.length(); toWant.normalize();
     // удлинитель лежит низко, поперёк колен: конец не выше живота и не перед лицом
-    { const maxUp = (P.hip.y + 0.26 + 0.25 * h - pivotHull.y) / EXT_LEN; if (toWant.y > maxUp) { const hz = Math.hypot(toWant.x, toWant.z) || 1, k2 = Math.sqrt(Math.max(0, 1 - maxUp * maxUp)) / hz; toWant.set(toWant.x * k2, maxUp, toWant.z * k2); } }
+    { const maxUp = (P.hip.y + 0.52 - 0.16 * fp + 0.2 * h - pivotHull.y) / EXT_LEN; if (toWant.y > maxUp) { const hz = Math.hypot(toWant.x, toWant.z) || 1, k2 = Math.sqrt(Math.max(0, 1 - maxUp * maxUp)) / hz; toWant.set(toWant.x * k2, maxUp, toWant.z * k2); } }
     // Удлинитель не проходит сквозь корпус и голову: луч от шарнира отводится от тела, кисть остаётся на удлинителе
     {
       const c1 = tv(), c2 = tv(), away = tv();
-      for (let it = 0; it < 4; it++) for (let part = 0; part < 2; part++) {
-        const a = part ? P.headP : P.hip, b = part ? P.headP : P.shoulder, R = part ? 0.25 : 0.215;
+      for (let it = 0; it < 4; it++) for (let part = 0; part < 6; part++) {
+        // 0 — корпус, 1 — голова, 2–5 — бёдра и голени: над ногами удлинитель проходит сверху
+        const leg = part > 1 ? legs[(part - 2) >> 1] : null;
+        const a = leg ? ((part & 1) ? leg.b : leg.a) : part ? P.headP : P.hip, b = leg ? ((part & 1) ? leg.c : leg.b) : part ? P.headP : P.shoulder, R = leg ? 0.115 : part ? 0.25 : 0.215;
         const d = segSeg(pivotHull, toWant, EXT_LEN, a, b, c1, c2);
         if (d >= R) continue;
+        if (leg) { away.set(0, 1, 0); if (d > 1e-3) { away.x += (c1.x - c2.x) / d * 0.3; away.z += (c1.z - c2.z) / d * 0.3; } away.normalize(); c1.addScaledVector(away, R - d + 0.015); toWant.subVectors(c1, pivotHull).normalize(); continue; }
         if (d > 1e-3) away.subVectors(c1, c2).multiplyScalar(1 / d); else away.set(0.3, 0.2, -sv || -1).normalize();
         // сидя — внутрь лодки, перед грудью, и не вверх; на откренке корпус лежит за бортом: удлинитель идёт перед грудью, ближе к носу
         away.z -= sv * 0.35 * (1 - cAx) * (1 - h); away.x += 0.6 * h; if (away.y > 0) away.y *= h; away.normalize();                 // при равных — внутрь лодки, перед грудью
@@ -341,7 +356,9 @@ export function createSailor(g, body) {
     let gripD = clamp(distWant, 0.35, EXT_LEN - 0.03);
     {
       const tm = tv().subVectors(shA, pivotHull).dot(toWant), off2 = tv().copy(pivotHull).addScaledVector(toWant, tm).sub(shA).lengthSq(), RC = 0.52;
-      if (off2 < RC * RC) gripD = clamp(tm + Math.sqrt(RC * RC - off2), gripD, EXT_LEN - 0.03); else gripD = clamp(tm, 0.35, EXT_LEN - 0.03);
+      // кисть там, где задумано; если до этого места рука не достаёт, берётся за ближайшее к плечу
+      const want2 = tv().copy(pivotHull).addScaledVector(toWant, gripD).sub(shA).lengthSq();
+      if (want2 > (REACH - 0.02) * (REACH - 0.02)) gripD = off2 < RC * RC ? clamp(tm + Math.sqrt(RC * RC - off2) * 0.6, 0.35, EXT_LEN - 0.03) : clamp(tm, 0.35, EXT_LEN - 0.03);
     }
     const grip = tv().copy(pivotHull).addScaledVector(toWant, gripD);
     if (before || sw >= 1) P.handA.copy(grip);
@@ -350,6 +367,8 @@ export function createSailor(g, body) {
       if (holdA) P.handA.copy(gripAft).lerp(grip, sm(0.34, 0.5, sw)); else P.handA.copy(sheetA).lerp(gripAft, sm(0.08, 0.34, sw));
       P.handB.copy(grip).lerp(sheetN, sm(0.34, 0.58, sw));
     }
+    // под гиком руки тоже идут ниже него
+    if (SS.near > 0.05 && SS.low < 8) { const top = SS.low - 0.17; if (P.handA.y > top) P.handA.y += (top - P.handA.y) * SS.near; if (P.handB.y > top) P.handB.y += (top - P.handB.y) * SS.near; }
     clampReach(shA, P.handA, REACH); clampReach(shB, P.handB, REACH);
     // Шкот всегда в руке: до перехвата его держит задняя рука, она же берёт удлинитель; затем шкот забирает передняя
     if (before || sw >= 1) sheetEnd.copy(P.handB); else sheetEnd.copy(P.handA).lerp(P.handB, sm(0.30, 0.40, sw));
