@@ -5,47 +5,55 @@ import * as B from '../gfx/babylon.js';
 import { createBoat, preloadLod } from '../gfx/boat';
 import { createState, defaultControls, step } from '../physics/physics';
 import { FLAG, NF } from './protocol.js';
+import { sailHex, sailRgb } from '../gfx/sailColors';
 import { I, KEEP, RENDER_DELAY, sample, hullGap, type Snap } from './interp';
 
 const DEG = Math.PI / 180;
 
 export interface Remote {
-  id: string; num: string; name: string; voice: boolean; talking: boolean;
+  id: string; num: string; name: string; voice: boolean; talking: boolean; /** цвет паруса: номер в палитре */ sail: number;
   snaps: Snap[]; cur: Float64Array; has: boolean; dist: number; hit: boolean;
   /** часы отправителя: сколько раз счётчик прошёл через ноль, последнее значение, разница с часами сервера */
   wraps: number; lastT: number; off: number | null; offs: number[];
   state: any; ctl: any; gfx: any | null; proxy: Proxy | null; label: any; labelText: string; lag: number; touching: boolean;
 }
-interface Proxy { root: any; heel: any; rig: any; setEnabled(v: boolean): void; dispose(): void }
+interface Proxy { root: any; heel: any; rig: any; sail: any; setEnabled(v: boolean): void; dispose(): void }
 
 export function createRemoteFleet(world: any, env: any, labels: any, opts: { budget: number; mastX: number; mastTop: number }) {
   const scene = world.scene, list = new Map<string, Remote>();
   const freeGfx: any[] = [], freeLabels: any[] = []; let made = 0, making = false, frame = 0, reassignAt = 0;
   const near = { x: 0, z: 0, fx: 0, fz: 1, speed: 0 };
-  let proxyMat: any = null, sailMat: any = null;
+  let proxyMat: any = null; const sailMats = new Map<number, any>();
+  const colorOf = (i: number) => (i > 0 ? sailHex(i) : null);
+  // парус дальней лодки: свой материал на каждый цвет палитры
+  function proxySail(i: number) {
+    let m = sailMats.get(i); if (m) return m;
+    const c = i > 0 ? sailRgb(sailHex(i)) : { r: 0.93, g: 0.93, b: 0.91 };
+    m = new B.StandardMaterial('netSail' + i, scene); m.diffuseColor = new B.Color3(c.r, c.g, c.b); m.specularColor = new B.Color3(0, 0, 0); m.emissiveColor = new B.Color3(c.r * 0.32, c.g * 0.32, c.b * 0.32); m.backFaceCulling = false;
+    sailMats.set(i, m); return m;
+  }
 
   // дальняя лодка: корпус и треугольник паруса
-  function mkProxy(): Proxy {
+  function mkProxy(color: number): Proxy {
     if (!proxyMat) {
       proxyMat = new B.StandardMaterial('netHull', scene); proxyMat.diffuseColor = new B.Color3(0.86, 0.87, 0.88); proxyMat.specularColor = new B.Color3(0, 0, 0); proxyMat.emissiveColor = new B.Color3(0.22, 0.23, 0.24);
-      sailMat = new B.StandardMaterial('netSail', scene); sailMat.diffuseColor = new B.Color3(0.93, 0.93, 0.91); sailMat.specularColor = new B.Color3(0, 0, 0); sailMat.emissiveColor = new B.Color3(0.3, 0.3, 0.29); sailMat.backFaceCulling = false;
     }
     const root = new B.TransformNode('netBoat', scene), heel = new B.TransformNode('netHeel', scene); heel.parent = root;
     const hull = B.CreateSphere('netHullM', { diameterX: 4.2, diameterY: 0.62, diameterZ: 1.36, segments: 6 }, scene); hull.parent = heel; hull.position.y = 0.12; hull.material = proxyMat;
     const rig = new B.TransformNode('netRig', scene); rig.parent = heel; rig.position.set(opts.mastX, 0, 0);
     const sail = new B.Mesh('netSailM', scene), vd = new B.VertexData();
     vd.positions = [0, 1.25, 0, -2.75, 1.3, 0, -0.42, opts.mastTop, 0]; vd.indices = [0, 1, 2]; vd.normals = [0, 0, 1, 0, 0, 1, 0, 0, 1];
-    vd.applyToMesh(sail); sail.parent = rig; sail.material = sailMat;
+    vd.applyToMesh(sail); sail.parent = rig; sail.material = proxySail(color);
     const mast = B.CreateCylinder('netMast', { height: opts.mastTop - 0.3, diameter: 0.06, tessellation: 5 }, scene); mast.parent = rig; mast.position.set(-0.02 - (opts.mastTop - 0.3) * 0.035, (opts.mastTop + 0.3) / 2, 0); mast.rotation.z = -0.07; mast.material = proxyMat;
     for (const m of [hull, sail, mast]) { m.isPickable = false; }
-    return { root, heel, rig, setEnabled: (v: boolean) => root.setEnabled(v), dispose: () => root.dispose(false, false) };
+    return { root, heel, rig, sail, setEnabled: (v: boolean) => root.setEnabled(v), dispose: () => root.dispose(false, false) };
   }
 
-  function add(p: { id: string; num: string; name: string; voice: boolean }) {
+  function add(p: { id: string; num: string; name: string; voice: boolean; sail?: number }) {
     if (list.has(p.id)) return;
     const state = createState(), ctl = defaultControls(); ctl.gusts = false;
     const label = freeLabels.pop() || labels.add('wl-net', ''); label.on = false;
-    list.set(p.id, { ...p, talking: false, snaps: [], cur: new Float64Array(NF), has: false, dist: 1e9, hit: false, wraps: 0, lastT: 0, off: null, offs: [], state, ctl, gfx: null, proxy: null, label, labelText: '', lag: 0, touching: false });
+    list.set(p.id, { ...p, sail: p.sail || 0, talking: false, snaps: [], cur: new Float64Array(NF), has: false, dist: 1e9, hit: false, wraps: 0, lastT: 0, off: null, offs: [], state, ctl, gfx: null, proxy: null, label, labelText: '', lag: 0, touching: false });
   }
   function release(r: Remote) { if (r.gfx) { r.gfx.root.setEnabled(false); freeGfx.push(r.gfx); r.gfx = null; } }
   function remove(id: string) {
@@ -84,7 +92,7 @@ export function createRemoteFleet(world: any, env: any, labels: any, opts: { bud
     order.forEach((r, i) => { if (r.gfx && i >= opts.budget + 1) release(r); });
     for (let i = 0; i < Math.min(opts.budget, order.length); i++) {
       const r = order[i]; if (r.gfx) continue;
-      if (freeGfx.length) { r.gfx = freeGfx.pop(); r.gfx.setNumber(r.num, r.num.slice(-2)); r.gfx.root.setEnabled(true); if (r.proxy) r.proxy.setEnabled(false); continue; }
+      if (freeGfx.length) { r.gfx = freeGfx.pop(); r.gfx.setSail({ num: r.num, bow: r.num.slice(-2), color: colorOf(r.sail) }); r.gfx.root.setEnabled(true); if (r.proxy) r.proxy.setEnabled(false); continue; }
       if (!making && made < opts.budget + 1) {
         making = true;
         preloadLod(scene, 1).then(() => { const g = createBoat(world, env, { player: false, num: '0', bow: '', res: 0.5 }); g.root.setEnabled(false); g.numShown = ''; freeGfx.push(g); made++; }).catch(() => { made = 99; }).finally(() => { making = false; reassignAt = 0; });
@@ -95,6 +103,8 @@ export function createRemoteFleet(world: any, env: any, labels: any, opts: { bud
 
   const api = {
     list, add, remove, clear, push, contact: null as string | null, wake: null as typeof near | null, economy: false,
+    /** посетитель сменил цвет паруса */
+    recolor(id: string, sail: number) { const r = list.get(id); if (!r || r.sail === sail) return; r.sail = sail; if (r.gfx) r.gfx.setSail({ color: colorOf(sail) }); if (r.proxy) r.proxy.sail.material = proxySail(sail); },
     rename(id: string, num: string, name: string) { const r = list.get(id); if (r) { r.name = name; if (num && num !== r.num) { r.num = num; if (r.gfx) r.gfx.setNumber(num, num.slice(-2)); } } },
     /** serverNow — оценка времени сервера, мс; player — состояние своей лодки (на касании её отодвигает) */
     update(dt: number, t: number, serverNow: number, player: any, windFrom: number, windKn: number, paused: boolean, showLabels: boolean) {
@@ -119,7 +129,7 @@ export function createRemoteFleet(world: any, env: any, labels: any, opts: { bud
           r.gfx.update(s, out, r.ctl, paused ? 0 : dt + (full ? r.lag : 0), t, env, !full);
           r.lag = full ? 0 : r.lag + dt;
         } else {
-          if (!r.proxy) r.proxy = mkProxy();
+          if (!r.proxy) r.proxy = mkProxy(r.sail);
           const p = r.proxy; p.setEnabled(true);
           p.root.position.set(s.x, env.heightAt(s.x, s.z, 3.2), s.z); p.root.rotation.y = Math.PI / 2 - s.heading * DEG;
           p.heel.rotation.x = -s.heel * DEG; p.rig.rotation.y = s.boom * DEG;

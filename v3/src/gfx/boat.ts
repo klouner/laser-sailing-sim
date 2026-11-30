@@ -8,6 +8,7 @@ import { modelBytes, breathe } from './assets';
 import * as PHYS from '../physics/physics.ts';
 import { Rope } from './rope';
 import { sailTexture, stickerTexture, type SailMeta } from './sailTexture';
+import { sailRgb } from './sailColors';
 import { createCrew, type Crew } from './crew';
 
 const DEG = Math.PI / 180, LIE_HEEL = 8, LIE_LIFT = 0.42;       // лежащая лодка: добавка к крену и подъём над водой
@@ -77,8 +78,9 @@ export function hullShape(meta: BoatMeta) {
 }
 
 // opts.player === false — лодка соперника: облегчённая модель, без отражения, теней и подводного оттенка;
-// opts.num — номер на парусе, opts.bow — прокатный номер, opts.res — размер текстуры паруса относительно обычного.
-export function createBoat(world: any, env: any, opts: { player?: boolean; num?: string; bow?: string; res?: number } = {}) {
+// opts.num — номер на парусе, opts.bow — прокатный номер, opts.res — размер текстуры паруса относительно обычного,
+// opts.color — цвет ткани паруса (#rrggbb), без него парус белый.
+export function createBoat(world: any, env: any, opts: { player?: boolean; num?: string; bow?: string; res?: number; color?: string } = {}) {
   const scene = world.scene, player = opts.player !== false, meta = pool.meta!;
   const box = (player ? pool.full : pool.lod).pop();
   if (!box || !meta) throw new Error('Модель лодки не загружена: сначала preloadBoats');
@@ -128,8 +130,14 @@ export function createBoat(world: any, env: any, opts: { player?: boolean; num?:
     m.subSurface.tintColor = new B.Color3(1, 0.98, 0.94);
     return m;
   };
-  sail.material = mkSail('sailPort', true);
-  const sailB = sail.clone('sailStbd'); sailB.morphTargetManager = mgr; sailB.material = mkSail('sailStbd', false); sailB.isPickable = false; sailB.alwaysSelectAsActiveMesh = true;
+  // свет, прошедший сквозь ткань, окрашен в её цвет: теневая сторона цветного паруса не должна светиться белым
+  const tintSail = (m: any, hex?: string) => {
+    if (!hex) { m.subSurface.tintColor.set(1, 0.98, 0.94); m.subSurface.translucencyIntensity = 0.55; return; }
+    const c = sailRgb(hex), k = 0.9; m.subSurface.tintColor.set(1 + (c.r - 1) * k, 0.98 + (c.g - 0.98) * k, 0.94 + (c.b - 0.94) * k);
+    m.subSurface.translucencyIntensity = 0.3 + 0.25 * Math.min(1, c.lum / 0.6);       // плотная тёмная ткань пропускает меньше света
+  };
+  sail.material = mkSail('sailPort', true); tintSail(sail.material, opts.color);
+  const sailB = sail.clone('sailStbd'); sailB.morphTargetManager = mgr; sailB.material = mkSail('sailStbd', false); tintSail(sailB.material, opts.color); sailB.isPickable = false; sailB.alwaysSelectAsActiveMesh = true;
   reg(sailB, { cast: false, receive: true, reflect: false });
   // вершины паруса на процессоре: по ним ставятся колдунчики
   const sailPos = sail.getVerticesData(B.VertexBuffer.PositionKind) as Float32Array, sailUV = sail.getVerticesData(B.VertexBuffer.UVKind) as Float32Array;
@@ -342,10 +350,15 @@ export function createBoat(world: any, env: any, opts: { player?: boolean; num?:
 
   const eyeTmp = new B.Vector3(-0.5, 1.0, 0.4);
   api.update = update;
-  // сменить номер на парусе: в общей акватории номер выдаёт сервер, а чужая лодка может достаться другому посетителю
-  api.setNumber = (num: string, bow?: string) => {
-    for (const [m, port] of [[sail, true], [sailB, false]] as const) { const old = m.material.albedoTexture; m.material.albedoTexture = sailTexture(scene, meta.sail, port, { ...opts, num, bow: bow ?? opts.bow }); if (old) old.dispose(); }
+  // сменить номер и цвет паруса: в общей акватории номер выдаёт сервер, цвет выбирает хозяин лодки
+  const look = { num: opts.num, bow: opts.bow, color: opts.color };
+  api.setSail = (o: { num?: string; bow?: string; color?: string | null }) => {
+    const next = { num: o.num ?? look.num, bow: o.bow ?? look.bow, color: o.color === undefined ? look.color : o.color || undefined };
+    if (next.num === look.num && next.bow === look.bow && next.color === look.color) return;
+    Object.assign(look, next);
+    for (const [m, port] of [[sail, true], [sailB, false]] as const) { const old = m.material.albedoTexture; m.material.albedoTexture = sailTexture(scene, meta.sail, port, { ...opts, ...look }); tintSail(m.material, look.color); if (old) old.dispose(); }
   };
+  api.setNumber = (num: string, bow?: string) => api.setSail({ num, bow });
   api.setSailor = (v: boolean) => { sailorOn = v; };
   api.setHead = (v: boolean) => { firstPerson = !v; };
   // положение глаз матроса в осях лодки и перевод из осей лодки в мир

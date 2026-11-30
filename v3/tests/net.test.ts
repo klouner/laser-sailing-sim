@@ -96,7 +96,7 @@ describe('сервер в памяти', () => {
     const a = fake(hub), b = fake(hub, '10.0.0.2');
     const wa = a.hello({ num: '211111', name: 'Аня' }), wb = b.hello({ num: '211111', name: '<i>Боря' });
     expect(wa.num).toBe('211111'); expect(wb.num).not.toBe('211111'); expect(wb.num).toMatch(/^\d{6}$/);
-    expect(wa.peers).toEqual([]); expect(wb.peers).toEqual([{ id: wa.id, num: '211111', name: 'Аня', voice: false }]);
+    expect(wa.peers).toEqual([]); expect(wb.peers).toEqual([{ id: wa.id, num: '211111', name: 'Аня', voice: false, sail: 0 }]);
     expect(wb.name).toBe('i Боря'); expect(wa.slot).toBe(0); expect(wb.slot).toBe(1); expect(wa.seed).toBe(wb.seed);
     expect(a.find('join')).toMatchObject({ id: wb.id, num: wb.num, name: 'i Боря' });
     expect(hub.stats()).toEqual({ ok: true, rooms: 1, boats: 2, conns: 2 });
@@ -181,6 +181,27 @@ describe('сервер в памяти', () => {
     clock.t += 20000; b.say({ t: 'ping', c: 1 }); clock.t += 10000; hub.tick();
     expect(a.closed).toBe(1001); expect(b.closed).toBeNull(); expect(b.find('leave')).toBeTruthy();
   });
+  it('цвет паруса: приходит с приветствием, виден вошедшим позже, меняется на ходу; мусор становится белым', () => {
+    const { hub, clock } = mkHub(); const a = fake(hub), b = fake(hub);
+    const wa = a.hello({ num: '1', sail: 3 });
+    expect(wa.sail).toBe(3); expect(wa.ext).toBe(1);
+    const wb = b.hello({ num: '2', sail: 'бордовый' });
+    expect(wb.sail).toBe(0); expect(wb.peers[0].sail).toBe(3); expect(a.find('join').sail).toBe(0);
+    clock.t += 2000; b.say({ t: 'look', sail: 7 });
+    expect(a.got.filter((m: any) => m.t === 'look')).toEqual([{ t: 'look', id: wb.id, sail: 7 }]);
+    b.say({ t: 'look', sail: 5 });                                   // чаще раза в секунду не меняется
+    clock.t += 2000; b.say({ t: 'look', sail: 99 });                 // вне палитры: белый
+    expect(a.got.filter((m: any) => m.t === 'look').map((m: any) => m.sail)).toEqual([7, 0]);
+    const c = fake(hub); expect(c.hello({ num: '3' }).peers.map((p: any) => p.sail)).toEqual([3, 0]);
+    expect(b.closed).toBeNull();
+  });
+  it('найденное место сообщается остальным, не чаще раза в полторы секунды', () => {
+    const { hub, clock } = mkHub(); const a = fake(hub), b = fake(hub);
+    const wa = a.hello({ num: '1' }); b.hello({ num: '2' });
+    clock.t += 3000; a.say({ t: 'found', i: 4 }); a.say({ t: 'found', i: 5 }); a.say({ t: 'found', i: 'маяк' }); a.say({ t: 'found', i: 99 });
+    expect(b.got.filter((m: any) => m.t === 'found')).toEqual([{ t: 'found', id: wa.id, i: 4 }]);
+    expect(a.got.some((m: any) => m.t === 'found')).toBe(false);
+  });
   it('сервер не хранит адреса после закрытия соединения', () => {
     const { hub } = mkHub();
     const a = fake(hub, '9.9.9.9'); a.hello(); a.h.close();
@@ -206,6 +227,7 @@ describe('клиент', () => {
   const hooks = (log: any[]): Hooks => ({
     welcome: (w) => log.push(['welcome', w]), join: (p) => log.push(['join', p]), leave: (id) => log.push(['leave', id]), who: (p) => log.push(['who', p]),
     voice: (id, on) => log.push(['voice', id, on]), sig: (from, d) => log.push(['sig', from, d]), state: (id, ts, a, from) => log.push(['state', id, ts, a[from]]), down: () => log.push(['down']),
+    look: (id, sail) => log.push(['look', id, sail]), found: (id, i) => log.push(['found', id, i]),
   });
   const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
 

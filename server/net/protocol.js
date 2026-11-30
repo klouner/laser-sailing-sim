@@ -75,6 +75,10 @@ export function cleanNum(v) {
   const s = typeof v === 'number' ? String(v) : typeof v === 'string' ? v : '';
   return /^\d{1,6}$/.test(s) ? s : null;
 }
+/** Цвет паруса: номер в палитре страницы, 0 — белый. Сервер палитру не знает, только границы. */
+export function cleanSail(v) { return Number.isInteger(v) && v >= 0 && v <= 31 ? v : 0; }
+/** Номер места акватории, которое посетитель только что нашёл; не номер — -1. */
+export function cleanPlace(v) { return Number.isInteger(v) && v >= 0 && v <= 31 ? v : -1; }
 export function randomNum(rand = Math.random) { return String(200000 + Math.floor(rand() * 20000)); }
 /** Название закрытой акватории из ссылки: латиница, цифры, дефис. */
 export function cleanRoom(v) {

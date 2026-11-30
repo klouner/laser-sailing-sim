@@ -4,7 +4,7 @@
 import { NetClient, type Welcome } from './client';
 import { createRemoteFleet } from './remote';
 import { createVoice, type VoiceTarget } from './voice';
-import { packState, windAt, spawnPoint, cleanName, cleanNum, cleanRoom, randomNum, LIMITS } from './protocol.js';
+import { packState, windAt, spawnPoint, cleanName, cleanNum, cleanRoom, cleanSail, randomNum, LIMITS } from './protocol.js';
 
 const DEG = Math.PI / 180;
 const KEY = 'laser3d3.net';
@@ -15,6 +15,10 @@ export interface NetDeps {
   toast(text: string, big?: boolean, ms?: number): void;
   /** сеть подключилась или отключилась: главному модулю пора спрятать или вернуть автоматических соперников */
   changed(): void;
+  /** цвет своего паруса: номер в палитре */
+  sail?(): number;
+  /** другой посетитель нашёл место акватории: кто (имя или номер) и номер места */
+  found?(who: string, place: number): void;
 }
 
 export function createNet(d: NetDeps) {
@@ -27,12 +31,15 @@ export function createNet(d: NetDeps) {
   const room = cleanRoom((/[?&]room=([^&]+)/.exec(location.search) || [])[1] || '');
 
   const remote = createRemoteFleet(d.world, d.env, d.labels, { budget: d.isTouch ? 4 : 8, mastX: d.boat.meta.mastX, mastTop: d.boat.meta.mastTop });
+  let ext = false, sentSail = 0;                 // сервер понимает цвет паруса и найденные места; какой цвет он уже знает
+  const mySail = () => cleanSail(d.sail ? d.sail() : 0);
   let seed = 0, t0 = 0, ice: RTCIceServer[] = [], hz = LIMITS.stateHz, lastSend = 0, voiceAcc = 0, uiDirty = true, hinted = false, lastWind = '';
   const voiceOn = new Set<string>();           // кто из посетителей включил голос
+  let lookAt = 0;
 
   const client = d.url ? new NetClient(d.url, {
     welcome(w: Welcome) {
-      seed = w.seed; t0 = w.t0; ice = w.ice; hz = w.hz;
+      seed = w.seed; t0 = w.t0; ice = w.ice; hz = w.hz; ext = w.ext; sentSail = helloSail;
       remote.clear(); voiceOn.clear();
       for (const p of w.peers) { remote.add(p); if (p.voice) voiceOn.add(p.id); }
       if (w.num !== shownNum) { shownNum = w.num; try { d.boat.setNumber(w.num); } catch (e) { /* номер останется прежним */ } }
@@ -44,12 +51,14 @@ export function createNet(d: NetDeps) {
     join(p) { remote.add(p); if (p.voice) voiceOn.add(p.id); uiDirty = true; },
     leave(id) { remote.remove(id); voiceOn.delete(id); voice.gone(id); uiDirty = true; },
     who(p) { if (p.id !== client!.id) remote.rename(p.id, p.num, p.name); },
+    look(id, sail) { remote.recolor(id, sail); },
+    found(id, i) { const r = remote.list.get(id); if (r && d.found) d.found(r.name || 'Лодка ' + r.num, i); },
     voice(id, on) { if (on) voiceOn.add(id); else { voiceOn.delete(id); voice.gone(id); } },
     sig(from, data) { const r = remote.list.get(from); voice.signal(from, data, voiceOn.has(from) && !!r && r.has && r.dist < LIMITS.hearFar * 1.2); },
     state(id, ts, a, from) { remote.push(id, ts, a, from); },
     down() { remote.clear(); voiceOn.clear(); for (const id of [...voice.links.keys()]) voice.gone(id); uiDirty = true; d.changed(); },
   }) : null;
-  let shownNum = '', pendingSlot = -1;
+  let shownNum = '', pendingSlot = -1, helloSail = 0;
 
   const voice = createVoice({
     myId: () => (client ? client.id : ''), ice: () => ice,
@@ -169,7 +178,7 @@ export function createNet(d: NetDeps) {
       if (!client) return;
       const want = prefs.on && free;
       api.away = prefs.on && !free;
-      if (want && client.status === 'off') client.open({ num: prefs.num, name: prefs.name, ...(room ? { room } : {}) });
+      if (want && client.status === 'off') { helloSail = mySail(); client.open({ num: prefs.num, name: prefs.name, sail: helloSail, ...(room ? { room } : {}) }); }
       if (!want && client.status !== 'off') { client.close(); remote.clear(); voiceOn.clear(); if (voice.enabled) { voice.disable(); } uiDirty = true; if (api.online) { api.online = false; d.changed(); } }
       const on = client.status === 'online';
       if (on !== api.online) { api.online = on; uiDirty = true; d.changed(); }
@@ -177,6 +186,8 @@ export function createNet(d: NetDeps) {
         // место у стартовой линии: лодка, которая ещё не ушла со старта, встаёт в свою клетку
         if (pendingSlot >= 0) { if (Math.hypot(state.x + 6, state.z - 24) < 4) { const p = spawnPoint(pendingSlot); state.x = p.x; state.z = p.z; } pendingSlot = -1; }
         const now = client.serverNow();
+        // цвет паруса сменили на ходу: старый сервер такого сообщения не знает, ему цвет уйдёт при следующем входе
+        if (ext && mySail() !== sentSail && performance.now() - lookAt > 1100) { lookAt = performance.now(); sentSail = mySail(); client.send({ t: 'look', sail: sentSail }); }
         // ветер у всех один: считается из общего времени
         const w = windAt(seed, (now - t0) / 1000);
         ctl.windFrom = w.from; ctl.windSpeed = w.kn;
@@ -206,6 +217,8 @@ export function createNet(d: NetDeps) {
       }
       if (uiDirty) drawUI();
     },
+    /** своя лодка нашла место акватории: сказать остальным */
+    sendFound(i: number) { if (client && api.online && ext) client.send({ t: 'found', i }); },
     /** коробки чужих корпусов для подписей */
     occluders(occ: any[]) { if (api.online) remote.occluders(occ); },
   };

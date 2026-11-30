@@ -1,12 +1,14 @@
 // Соединение с сервером общей акватории: вход, часы, повторные попытки. О графике и звуке ничего не знает.
 // Сервер недоступен — страница молча остаётся одиночной и время от времени пробует снова.
-import { PROTO, NF, checkState } from './protocol.js';
+import { PROTO, NF, checkState, cleanSail, cleanPlace } from './protocol.js';
 
-export interface PeerInfo { id: string; num: string; name: string; voice: boolean }
-export interface Welcome { id: string; num: string; name: string; slot: number; seed: number; t0: number; hz: number; peers: PeerInfo[]; ice: RTCIceServer[] }
+export interface PeerInfo { id: string; num: string; name: string; voice: boolean; sail: number }
+export interface Welcome { id: string; num: string; name: string; /** сервер понимает цвет паруса и найденные места */ ext: boolean; slot: number; seed: number; t0: number; hz: number; peers: PeerInfo[]; ice: RTCIceServer[] }
 export interface Hooks {
   welcome(w: Welcome): void; join(p: PeerInfo): void; leave(id: string): void; who(p: { id: string; num: string; name: string }): void;
   voice(id: string, on: boolean): void; sig(from: string, d: any): void;
+  /** посетитель сменил цвет паруса; посетитель нашёл место акватории с номером i */
+  look(id: string, sail: number): void; found(id: string, i: number): void;
   /** одна лодка из сводки: её номер, время приёма сервером (мс), массив и смещение чисел состояния */
   state(id: string, ts: number, a: number[], from: number): void;
   down(): void;
@@ -26,7 +28,7 @@ export class NetClient {
   constructor(private url: string, private hooks: Hooks, private mk: (url: string) => Socketish = (u) => new WebSocket(u) as unknown as Socketish, private clock: () => number = () => performance.now()) {}
 
   serverNow(): number { return this.clock() + this.offset; }
-  open(hello: { num: string; name: string; room?: string }) { this.hello = { t: 'hello', v: PROTO, ...hello }; if (this.want) return; this.want = true; this.tries = 0; this.dial(); }
+  open(hello: { num: string; name: string; sail?: number; room?: string }) { this.hello = { t: 'hello', v: PROTO, ...hello }; if (this.want) return; this.want = true; this.tries = 0; this.dial(); }
   close() { this.want = false; clearTimeout(this.timer); this.drop(); }
   send(o: object | any[]) { if (this.ws && this.ws.readyState === 1 && this.status === 'online') try { this.ws.send(JSON.stringify(o)); } catch (e) { /* закрыто */ } }
 
@@ -71,7 +73,7 @@ export class NetClient {
         this.id = m.id; this.status = 'online'; this.tries = 0; clearTimeout(this.openT);
         this.offset = m.now - this.clock(); this.bestRtt = Infinity;
         clearInterval(this.pingT); this.ping(); this.pingT = setInterval(() => this.ping(), 5000);
-        h.welcome({ id: m.id, num: String(m.num), name: String(m.name || ''), slot: m.slot | 0, seed: +m.seed || 0, t0: +m.t0 || 0, hz: +m.hz || 10, peers: Array.isArray(m.peers) ? m.peers.map(peer).filter(Boolean) : [], ice: Array.isArray(m.ice) ? m.ice : [] });
+        h.welcome({ id: m.id, num: String(m.num), name: String(m.name || ''), ext: m.ext === 1, slot: m.slot | 0, seed: +m.seed || 0, t0: +m.t0 || 0, hz: +m.hz || 10, peers: Array.isArray(m.peers) ? m.peers.map(peer).filter(Boolean) : [], ice: Array.isArray(m.ice) ? m.ice : [] });
         break;
       case 'pong': {
         const rtt = this.clock() - m.c; if (!(rtt >= 0) || rtt > 5000) break;
@@ -84,9 +86,11 @@ export class NetClient {
       case 'leave': if (typeof m.id === 'string') h.leave(m.id); break;
       case 'who': if (typeof m.id === 'string') h.who({ id: m.id, num: String(m.num || ''), name: String(m.name || '') }); break;
       case 'voice': if (typeof m.id === 'string') h.voice(m.id, m.on === true); break;
+      case 'look': if (typeof m.id === 'string') h.look(m.id, cleanSail(m.sail)); break;
+      case 'found': if (typeof m.id === 'string' && cleanPlace(m.i) >= 0) h.found(m.id, m.i); break;
       case 'sig': if (typeof m.from === 'string' && m.d && typeof m.d === 'object') h.sig(m.from, m.d); break;
       case 'bye': this.want = false; break;       // сервер другой версии: страница устарела, больше не пробуем
     }
   }
 }
-function peer(m: any): PeerInfo | null { return m && typeof m.id === 'string' ? { id: m.id, num: String(m.num || ''), name: String(m.name || ''), voice: m.voice === true } : null; }
+function peer(m: any): PeerInfo | null { return m && typeof m.id === 'string' ? { id: m.id, num: String(m.num || ''), name: String(m.name || ''), voice: m.voice === true, sail: cleanSail(m.sail) } : null; }

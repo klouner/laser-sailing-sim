@@ -108,6 +108,8 @@
         <span>Вдоль лодки <b id="v-crewx">сам</b> <small>(Z к корме / X к носу)</small></span>
         <input type="range" id="crewFore" min="-100" max="100" step="1" value="0" class="center">
       </label>
+      <div class="row-head"><span>Цвет паруса</span><small id="sail-name">белый</small></div>
+      <div class="swatches" id="sail-seg"></div>
       <details class="trim" id="helpers">
         <summary>Помощники <small id="helpers-n"></small></summary>
       <div class="checks">
@@ -153,6 +155,14 @@
       </div>
       <div class="checks"><label><input type="checkbox" id="fullStart"> Полная стартовая процедура 5-4-1-0, как на регате</label></div>
       <div class="race-help">Старт по флагам и сигналам с судейского катера, учебная процедура занимает минуту. Линия между оранжевым знаком и мачтой катера. Дальше 110 м против ветра к наветренному знаку, обогнуть его и финишировать через ту же линию. Ветер 10 уз, направление каждый раз немного другое.</div>
+    </section>
+
+    <section class="card" id="card-places">
+      <h2>Карта акватории</h2>
+      <small class="card-n" id="places-n"></small>
+      <canvas id="bay-map" class="bay-map" width="600" height="600" title="Нажмите на место, чтобы идти к нему"></canvas>
+      <div class="places" id="places-list"></div>
+      <p class="net-note">Места открываются в свободном плавании: дойдите до отметки на карте. Нажмите на место в списке или на карте, и над водой появится подпись с расстоянием. Кто найдёт все восемь, получит золотой парус.</p>
     </section>
 
     <section class="card" id="card-net" hidden>

@@ -3,9 +3,10 @@
 // По правилам класса на правой стороне номер и буквы стоят выше, чем на левой; последние четыре цифры
 // одного цвета, первые другого. Знаки обратной стороны видны сквозь ткань бледными и зеркальными.
 import * as B from './babylon.js';
+import { sailRgb } from './sailColors';
 
 export interface SailMeta { uv: number[]; sleeve: number; luff: number; leech: number[][]; foot: number[][] }
-export interface SailOpts { num?: string; bow?: string; res?: number; country?: string }
+export interface SailOpts { num?: string; bow?: string; res?: number; country?: string; /** цвет ткани, #rrggbb; без него парус белый */ color?: string }
 
 const FONT = 'Inter, Arial, sans-serif';
 
@@ -18,7 +19,12 @@ export function sailTexture(scene: any, S: SailMeta, port: boolean, o: SailOpts 
   const X = (x: number) => (x - x0) * px, Y = (y: number) => (1 - (y - y0) / h) * H;
   const leechAt = (v: number) => { const t = Math.min(0.9999, Math.max(0, v)) * (S.leech.length - 1), i = Math.floor(t), f = t - i, a = S.leech[i], b = S.leech[i + 1]; return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]; };
   const clew = S.leech[0], head = S.leech[S.leech.length - 1];
-  g.fillStyle = '#eeeeea'; g.fillRect(0, 0, W, H);
+  // Цветная ткань: швы, усиления и знаки остаются на своих местах, меняется только краска.
+  // На тёмной ткани швы и знаки светлые, на светлой тёмные: иначе номер не прочитать.
+  const BASE = '#eeeeea', cloth = o.color && /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : BASE, plain = cloth.toLowerCase() === BASE, tone = sailRgb(cloth), deep = tone.lum < 0.32;
+  const ink = (a: number) => (deep ? `rgba(255,255,255,${(a * 0.62).toFixed(3)})` : `rgba(60,66,74,${a})`);
+  const shade = (a: number) => (deep ? `rgba(255,255,255,${(a * 0.9).toFixed(3)})` : `rgba(40,48,60,${a})`);
+  g.fillStyle = cloth; g.fillRect(0, 0, W, H);
   // вдоль лат: перпендикуляр к прямой от шкотового угла к фаловому, вперёд и чуть вниз
   const lx = head[0] - clew[0], ly = head[1] - clew[1], ll = Math.hypot(lx, ly), sx = -ly / ll, sy = lx / ll;       // единичный: от задней шкаторины к мачте
   const along = (v: number, d: number) => { const p = leechAt(v); return [p[0] + sx * d, p[1] + sy * d]; };
@@ -35,24 +41,25 @@ export function sailTexture(scene: any, S: SailMeta, port: boolean, o: SailOpts 
     g.save(); g.beginPath(); g.moveTo(X(pl[0]), Y(pl[1])); g.lineTo(X(pr[0]), Y(pr[1])); g.lineTo(X(pr[0]), Y(pr[1] + far)); g.lineTo(X(pl[0]), Y(pl[1] + far)); g.closePath(); g.clip();
     for (let k = 0; k < n; k++) {
       const a = a0 + (a1 - a0) * k / n, b = a0 + (a1 - a0) * (k + 1) / n, R = 9;
-      if (k % 2 === 0) { g.fillStyle = 'rgba(40,48,60,0.035)'; g.beginPath(); g.moveTo(X(cx), Y(cy)); g.lineTo(X(cx + Math.cos(a) * R), Y(cy + Math.sin(a) * R)); g.lineTo(X(cx + Math.cos(b) * R), Y(cy + Math.sin(b) * R)); g.closePath(); g.fill(); }
-      g.strokeStyle = 'rgba(60,66,74,0.34)'; g.lineWidth = 2.2 * res; line([cx, cy], [cx + Math.cos(a) * R, cy + Math.sin(a) * R]);
+      if (k % 2 === 0) { g.fillStyle = shade(0.035); g.beginPath(); g.moveTo(X(cx), Y(cy)); g.lineTo(X(cx + Math.cos(a) * R), Y(cy + Math.sin(a) * R)); g.lineTo(X(cx + Math.cos(b) * R), Y(cy + Math.sin(b) * R)); g.closePath(); g.fill(); }
+      g.strokeStyle = ink(0.34); g.lineWidth = 2.2 * res; line([cx, cy], [cx + Math.cos(a) * R, cy + Math.sin(a) * R]);
     }
     g.restore();
   };
   fan(clew[0], clew[1], Math.PI * 0.52, Math.PI * 1.0, 6, false);       // от шкотового угла к мачте, ниже средней латы
   fan(head[0] - 0.05, head[1] + 0.05, -Math.PI * 0.52, -Math.PI * 0.33, 4, true);   // от фалового угла вниз
-  g.strokeStyle = 'rgba(60,66,74,0.4)'; g.lineWidth = 2.6 * res; line(pl, pm);
+  g.strokeStyle = ink(0.4); g.lineWidth = 2.6 * res; line(pl, pm);
   // усиления углов: слои ткани дугами
   for (const [cx, cy, R] of [[S.sleeve, 0, 0.30], [clew[0], clew[1], 0.40], [head[0] - 0.1, head[1], 0.42]]) for (let k = 2; k <= 3; k++) {
-    g.fillStyle = 'rgba(70,78,90,0.045)'; g.beginPath(); g.ellipse(X(cx), Y(cy), R * k / 3 * px, R * k / 3 * py, 0, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = 'rgba(60,66,74,0.22)'; g.lineWidth = 2 * res; g.beginPath(); g.ellipse(X(cx), Y(cy), R * k / 3 * px, R * k / 3 * py, 0, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = shade(0.045); g.beginPath(); g.ellipse(X(cx), Y(cy), R * k / 3 * px, R * k / 3 * py, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = ink(0.22); g.lineWidth = 2 * res; g.beginPath(); g.ellipse(X(cx), Y(cy), R * k / 3 * px, R * k / 3 * py, 0, 0, Math.PI * 2); g.stroke();
   }
-  // три латы в карманах: 600, 750 и 400 мм
+  // три латы в карманах: 600, 750 и 400 мм; карман на цветном парусе чуть светлее ткани
+  const mixW = (c: number, k: number) => Math.round((c + (1 - c) * k) * 255), pocket = `rgb(${mixW(tone.r, 0.2)},${mixW(tone.g, 0.2)},${mixW(tone.b, 0.2)})`;
   for (const [v, len] of [[0.25, 0.60], [0.5, 0.75], [0.75, 0.40]]) {
     const a = along(v, -0.02), b = along(v, len);
-    g.lineCap = 'butt'; g.strokeStyle = 'rgba(40,44,50,0.45)'; g.lineWidth = 0.05 * px; line(a, b);
-    g.strokeStyle = 'rgba(226,228,231,0.95)'; g.lineWidth = 0.034 * px; line(a, b);
+    g.lineCap = 'butt'; g.strokeStyle = deep ? 'rgba(0,0,0,0.35)' : 'rgba(40,44,50,0.45)'; g.lineWidth = 0.05 * px; line(a, b);
+    g.strokeStyle = plain ? 'rgba(226,228,231,0.95)' : pocket; g.lineWidth = 0.034 * px; line(a, b);
   }
   // окно у мачты
   // вдоль нижней шкаторины: точка на расстоянии a от галсового угла и на высоте b над шкаториной
@@ -63,7 +70,7 @@ export function sailTexture(scene: any, S: SailMeta, port: boolean, o: SailOpts 
     [[0.40, 0.34], [1.14, 0.34], [1.14, 0.58], [0.40, 0.82]].forEach(([a, b], i) => { const p = onFoot(a, b); if (i) g.lineTo(X(p[0]), Y(p[1])); else g.moveTo(X(p[0]), Y(p[1])); });
     g.closePath(); g.fill(); g.stroke(); }
   // задняя и нижняя шкаторины подшиты
-  g.strokeStyle = 'rgba(60,66,74,0.35)'; g.lineWidth = 0.022 * px; g.beginPath();
+  g.strokeStyle = ink(0.35); g.lineWidth = 0.022 * px; g.beginPath();
   for (let i = 0; i < S.leech.length; i++) g.lineTo(X(S.leech[i][0] - 0.012), Y(S.leech[i][1])); g.stroke();
   // строка знаков: центр в точке (x, y) развёртки, высота знака hgt в метрах
   const ang = Math.atan2(sy * py, -sx * px);                                                    // наклон строки на холсте: читается от мачты к задней шкаторине
@@ -76,7 +83,7 @@ export function sailTexture(scene: any, S: SailMeta, port: boolean, o: SailOpts 
     for (const [str, color] of parts) { g.fillStyle = color; g.fillText(str, tx, hgt * 50); tx += g.measureText(str).width; }
     g.restore();
   };
-  const DARK = '#14213f', RED = '#cf1b1b', cut = Math.max(0, num.length - 4);
+  const DARK = deep ? '#f4f4ef' : '#14213f', RED = plain ? '#cf1b1b' : DARK, cut = Math.max(0, num.length - 4);
   const digits: [string, string][] = [[num.slice(0, cut), RED], [num.slice(cut), DARK]], letters: [string, string][] = [[o.country || 'RUS', DARK]];
   // строки идут вдоль лат, вперёд от задней шкаторины; d — расстояние центра строки от шкаторины
   const rows: { side: 'S' | 'P'; v: number; d: number; parts: [string, string][] }[] = [
@@ -88,7 +95,7 @@ export function sailTexture(scene: any, S: SailMeta, port: boolean, o: SailOpts 
     row(p[0], p[1], 0.30, r.parts, { rot: ang, flip: r.side === 'S', alpha: own ? 1 : 0.08, squeeze: 0.74 });
   }
   // школа вдоль нижней шкаторины и прокатный номер у топа
-  { const p = onFoot(1.22, 0.15); row(p[0], p[1], 0.125, [['>>> ', '#0047ff'], ['СИЛА ВЕТРА', '#101214']], { rot: Math.atan2(-ty * py, tx * px), flip: !port, font: 'italic 700', squeeze: 0.95 }); }
+  { const p = onFoot(1.22, 0.15); row(p[0], p[1], 0.125, [['>>> ', deep ? '#b9ccff' : plain ? '#0047ff' : '#0b2a8a'], ['СИЛА ВЕТРА', deep ? '#f4f4ef' : '#101214']], { rot: Math.atan2(-ty * py, tx * px), flip: !port, font: 'italic 700', squeeze: 0.95 }); }
   { const p = [S.sleeve + 0.22, S.luff - 0.62]; g.strokeStyle = DARK; g.lineWidth = 6 * res; g.beginPath(); g.ellipse(X(p[0]), Y(p[1]), 0.13 * px, 0.13 * py, 0, 0, Math.PI * 2); g.stroke();
     row(p[0], p[1], 0.14, [[o.bow || '5', DARK]], { flip: !port, font: '600', squeeze: 1 }); }
   g.restore();

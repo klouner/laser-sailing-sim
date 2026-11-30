@@ -17,6 +17,9 @@ import { createScenery } from '../gfx/scenery.js';
 import { createFleet } from './fleet.js';
 import { createNet } from '../net/index';
 import { NET } from './config.js';
+import { SAIL_COLORS, sailIndex } from '../gfx/sailColors';
+import { createPlaces } from './places.js';
+import { landHit, ALL_PLACES } from '../model/bay.js';
 
 const DEG = Math.PI / 180;
 const $ = (id) => document.getElementById(id);
@@ -36,10 +39,17 @@ const LEVELS = {
   high: { maxDpr: Math.min(DEVICE_DPR, DENSE ? 2.5 : 2), minDpr: Math.min(DEVICE_DPR, DENSE ? 1.75 : 1), shadow: 2048, fx: 2 },
 };
 const LEVEL_NAME = { low: 'низкое', med: 'среднее', high: 'высокое' };
-const prefs = { quality: 'auto', fps: false, sound: true, volume: 60, sky: 'morning', fleet: true };
+const prefs = { quality: 'auto', fps: false, sound: true, volume: 60, sky: 'morning', fleet: true, sail: 0 };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('laser3d3.view') || '{}')); } catch (e) {}
 if (!LEVELS[prefs.quality]) prefs.quality = 'auto';
 const savePrefs = () => { try { localStorage.setItem('laser3d3.view', JSON.stringify(prefs)); } catch (e) {} };
+// Цвет паруса: из настроек или из ссылки вида ?sail=burgundy. Ссылка запоминается на устройстве.
+// Золотой парус ссылкой не взять: он открывается, когда найдены все места акватории.
+const placesFound = () => { try { return (JSON.parse(localStorage.getItem('laser3d3.places') || '{}').found | 0) === ALL_PLACES; } catch (e) { return false; } };
+prefs.sail = sailIndex(prefs.sail);
+{ const q = /[?&]sail=([a-z0-9]+)/i.exec(location.search); if (q) { const i = sailIndex(q[1]); if (!SAIL_COLORS[i].locked || placesFound()) { prefs.sail = i; savePrefs(); } } }
+if (SAIL_COLORS[prefs.sail].locked && !placesFound()) prefs.sail = 0;
+const sailColor = () => (prefs.sail > 0 ? SAIL_COLORS[prefs.sail].hex : undefined);
 const audio = createAudio(), sound = { aws: 0, speed: 0, luff: 0, sheet: 45, slam: 0, paused: false };
 audio.setEnabled(false);
 // звук можно включить только из обработчика действия пользователя: первое касание или клавиша
@@ -62,7 +72,7 @@ const stats = initAnalytics({ gl: world.engine._gl, state: () => ({ app: 'v3', f
 const env = createEnvironment();   // волны и порывы: общие для физики, качки и шейдеров
 holdBackground();                    // до первого кадра качается только лодка ученика: остальное подождёт (gfx/assets.ts)
 await preloadBoats(world.scene, 0);   // модель из Blender: лодка ученика; соперников догружает fleet.js
-const boat = createBoat(world, env);
+const boat = createBoat(world, env, { color: sailColor() });
 const spray = createSpray(world, env);
 const sprayE = { x: 0, z: 0, fx: 0, fz: -1, sx: 1, sz: 0, vx: 0, vz: 0, heave: 0, sf: 0, speed: 0 };
 const labels = createLabels(world, $('labels'));
@@ -84,9 +94,28 @@ arrows.force.labelAt = 1.0; arrows.force.labelLift = 0.3;
 const course = createCourse(world, env);
 const fleet = createFleet(world, env);
 // общая акватория: в свободном плавании на воде другие посетители, автоматические соперники на это время убраны
-const net = createNet({ url: NET && NET.url, world, env, labels, boat, isTouch, toast: (a, b, c) => toast(a, b, c), changed: () => syncFleet() });
+const net = createNet({ url: NET && NET.url, world, env, labels, boat, isTouch, toast: (a, b, c) => toast(a, b, c), changed: () => syncFleet(), sail: () => prefs.sail, found: (who, i) => places.friend(who, i) });
 course.showCourse(true);                      // знаки и судейский катер стоят на воде всегда: акватория живая
 const lessons = createLessonRunner();
+// места акватории, которые можно найти в свободном плавании
+const places = createPlaces({ labels, toast: (a, b, c) => toast(a, b, c), audio, track: (a, b) => stats.track(a, b), net,
+  marks: () => [course.marks.W, course.marks.G1, course.marks.G2], onAll: () => showSail() });
+// ---------- цвет паруса ----------
+const sailBtns = SAIL_COLORS.map((c, i) => {
+  const b = document.createElement('button'); b.type = 'button'; b.style.setProperty('--c', c.hex); b.setAttribute('aria-label', c.name);
+  b.addEventListener('click', () => setSail(i)); $('sail-seg').appendChild(b); return b;
+});
+function showSail() {
+  sailBtns.forEach((b, i) => { const lock = !!SAIL_COLORS[i].locked && !places.all; b.classList.toggle('active', i === prefs.sail); b.classList.toggle('locked', lock); b.title = SAIL_COLORS[i].name + (lock ? ': откроется, когда найдёте все места акватории' : ''); });
+  $('sail-name').textContent = SAIL_COLORS[prefs.sail].name.toLowerCase();
+}
+function setSail(i) {
+  if (SAIL_COLORS[i].locked && !places.all) { toast(`Золотой парус откроется, когда найдёте все места акватории: сейчас ${places.count()} из 8`, false, 4200); return; }
+  if (i === prefs.sail) return;
+  prefs.sail = i; savePrefs(); boat.setSail({ color: sailColor() || null }); showSail();
+  stats.track('sail', { c: SAIL_COLORS[i].id });
+}
+showSail();
 
 // ---------- состояние ----------
 const state = createState();
@@ -108,7 +137,7 @@ const CAM_HINT = {
 
 const keys = {};
 let autopilot = null; // { target }
-let wasDive = false, lastDive = -99;
+let wasDive = false, lastDive = -99, lastAground = -99;
 let holdTarget = null; // курс, который матрос держит при отпущенном руле
 const drawMinimap = createMinimap($('minimap'));
 
@@ -764,9 +793,19 @@ function simulate(dt) {
   const e = sprayE; e.x = state.x; e.z = state.z; e.fx = out.fx; e.fz = out.fz; e.sx = out.sx; e.sz = out.sz; e.vx = out.Vx; e.vz = out.Vz;
   e.heave = boat.sea.heave; e.sf = boat.sea.sf; e.speed = out.capsized ? 0 : Math.max(0, state.vf);
   spray.update(ctl.paused ? 0 : dt, e, fx.level >= 1);
-  scenery.update(t, dt, state.x, state.z);
+  scenery.update(t, dt, state.x, state.z, env);
   fleet.update(dt, t, ctl.windFrom, ctl.windSpeed, course.race, ctl.paused, state, course.group.visible ? course.obstacle : null);
   if (course.hit) { course.hit = false; audio.thud(2.2); toast('Навал на судейский катер' + (course.race.active ? ': это нарушение, штрафной оборот' : ''), false, 3200); }
+  // берег, острова и камни: лодку не пускает дальше, ход гасится тем сильнее, чем прямее она в них идёт
+  { const h = landHit(state.x, state.z);
+    if (h) {
+      state.x += h.nx * h.pen; state.z += h.nz * h.pen;
+      const into = -(Math.sin(state.heading * DEG) * h.nx - Math.cos(state.heading * DEG) * h.nz) * Math.sign(state.vf || 1);
+      if (into > 0) state.vf *= Math.exp(-8 * dt * into);
+      state.vs *= Math.exp(-6 * dt);
+      if (state.time - lastAground > 8) { lastAground = state.time; if (Math.abs(state.vf) > 0.8) audio.thud(1.4); toast('Дальше не пройти: берег или камни. Отворачивайте', false, 3200); }
+    } }
+  places.update(dt, state, mode === 'free', ctl.paused, out.windFrom);
   if (net.contact) { state.vf *= 0.8; audio.thud(1.6); toast(`Касание с лодкой ${net.contact}`, false, 3200); }
   if (fleet.contact) { state.vf *= 0.8; audio.thud(1.6); toast(`Касание с лодкой ${fleet.contact}` + (course.race.active ? ': по правилам это штрафной оборот' : ''), false, 3200); }
   return out;
@@ -807,7 +846,9 @@ function frame() {
   updateCamera(dt);
   updateUI(out, dt);
   mapAcc += dt;
-  if (hudVisible && mapAcc >= 0.05) { mapAcc = 0; drawMinimap(state, out, ctl, show, course.group.visible ? { marks: [{ ...course.marks.W, color: '#ff5700', active: course.race.phase === 'leg1' }, { ...course.marks.G1, color: '#ff5700', active: course.race.phase === 'leg2' }, { ...course.marks.G2, color: '#17337f', active: course.race.phase === 'leg2' }] } : null); }
+  if (hudVisible && mapAcc >= 0.05) { mapAcc = 0; const mk = course.group.visible ? [{ ...course.marks.W, color: '#ff5700', active: course.race.phase === 'leg1' }, { ...course.marks.G1, color: '#ff5700', active: course.race.phase === 'leg2' }, { ...course.marks.G2, color: '#17337f', active: course.race.phase === 'leg2' }] : [];
+    const goal = mode === 'free' && places.radar(); if (goal) mk.push(goal);          // место, к которому идём: на краю радара с расстоянием
+    drawMinimap(state, out, ctl, show, mk.length ? { marks: mk } : null); }
   // сцена: вода, небо, свет стоят вокруг камеры и лодки
   const ov = course.overlay(), ringOn = camMode !== 'cockpit';
   world.update(env, { dt, paused: ctl.paused, x: state.x, z: state.z, fx: out.fx, fz: out.fz, speed: state.vf, capsized: !!out.capsized, wake2: fleet.wake || net.wake,

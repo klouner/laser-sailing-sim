@@ -4,7 +4,7 @@
 //
 // Сервер ничего не хранит и не пишет в журнал: адрес посетителя нужен только как ключ счётчика
 // одновременных подключений и забывается, когда соединение закрыто.
-import { PROTO, LIMITS, NF, checkState, cleanName, cleanNum, cleanRoom, randomNum } from './protocol.js';
+import { PROTO, LIMITS, NF, checkState, cleanName, cleanNum, cleanRoom, cleanSail, cleanPlace, randomNum } from './protocol.js';
 
 const DEFAULTS = {
   roomSize: LIMITS.room,
@@ -63,12 +63,12 @@ export function createHub(options = {}) {
     const room = pickRoom(cleanRoom(m.room));
     let num = cleanNum(m.num) || randomNum(o.rand);
     for (let i = 0; i < 50 && takenNum(room, num); i++) num = randomNum(o.rand);
-    c.num = num; c.name = cleanName(m.name); c.voice = false; c.slot = freeSlot(room);
+    c.num = num; c.name = cleanName(m.name); c.sail = cleanSail(m.sail); c.voice = false; c.slot = freeSlot(room);
     c.id = (nextId++).toString(36);
-    const peers = [...room.members.values()].map((p) => ({ id: p.id, num: p.num, name: p.name, voice: p.voice }));
+    const peers = [...room.members.values()].map((p) => ({ id: p.id, num: p.num, name: p.name, voice: p.voice, sail: p.sail }));
     c.room = room; room.members.set(c.id, c);
-    send(c, { t: 'welcome', v: PROTO, id: c.id, num, name: c.name, slot: c.slot, now: o.now(), t0: room.t0, seed: room.seed, hz: LIMITS.stateHz, peers, ice: o.ice(c.id) });
-    others(c, { t: 'join', id: c.id, num, name: c.name, voice: false });
+    send(c, { t: 'welcome', v: PROTO, ext: 1, id: c.id, num, name: c.name, sail: c.sail, slot: c.slot, now: o.now(), t0: room.t0, seed: room.seed, hz: LIMITS.stateHz, peers, ice: o.ice(c.id) });
+    others(c, { t: 'join', id: c.id, num, name: c.name, voice: false, sail: c.sail });
   }
   const bad = (c) => { if (++c.strikes > 20) drop(c, 1008, 'bad messages'); };
 
@@ -102,6 +102,9 @@ export function createHub(options = {}) {
       if (t - c.renamed < 2000) return; c.renamed = t;
       c.name = cleanName(m.name); others(c, { t: 'who', id: c.id, num: c.num, name: c.name }); return send(c, { t: 'who', id: c.id, num: c.num, name: c.name });
     }
+    // цвет паруса и найденное место акватории: пересылаются остальным, сервер их не хранит дольше соединения
+    if (m.t === 'look') { if (t - c.looked < 1000) return; c.looked = t; const sail = cleanSail(m.sail); if (sail !== c.sail) { c.sail = sail; others(c, { t: 'look', id: c.id, sail }); } return; }
+    if (m.t === 'found') { const i = cleanPlace(m.i); if (i < 0) return bad(c); if (t - c.foundAt < 1500) return; c.foundAt = t; return others(c, { t: 'found', id: c.id, i }); }
     bad(c);
   }
 
@@ -110,7 +113,7 @@ export function createHub(options = {}) {
     const ip = String(info.ip || '');
     if (closed || conns >= o.maxConns || (perIp.get(ip) || 0) >= o.maxPerIp) { try { conn.close(1013, 'busy'); } catch (e) { /* закрыто */ } return null; }
     const t = o.now();
-    const c = { conn, ip, id: null, room: null, num: '', name: '', voice: false, slot: 0, state: null, ts: 0, sent: 0, dead: false, born: t, seen: t,
+    const c = { conn, ip, id: null, room: null, num: '', name: '', sail: 0, looked: 0, foundAt: 0, voice: false, slot: 0, state: null, ts: 0, sent: 0, dead: false, born: t, seen: t,
       tokens: o.burst, last: t, sigTokens: o.sigBurst, sigLast: t, strikes: 0, flood: 0, renamed: 0 };
     conns++; perIp.set(ip, (perIp.get(ip) || 0) + 1); all.add(c);
     return { message: (raw) => onMessage(c, raw), close: () => { all.delete(c); drop(c); }, client: c };

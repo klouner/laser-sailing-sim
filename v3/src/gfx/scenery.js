@@ -2,6 +2,7 @@
 // Всё строится из формул при загрузке, файлов моделей нет. Берег стоит на месте: лодка ходит в бухте перед ним.
 import * as B from './babylon.js';
 import { SKY_GLSL, SKY_UNIFORMS } from './shaders.js';
+import { hash, noise2, fbm2, step01, TH0, TH1, DEPTH, COVE_TH, PIER_TH, shoreR, landH, polar, SPOT, ROCKS, turn } from '../model/bay.js';
 
 const DEG = Math.PI / 180;
 const VERT = /* glsl */`
@@ -30,29 +31,6 @@ void main() {
   gl_FragColor = vec4(col, 1.0);
 }
 `;
-
-// плавный шум: одна и две координаты
-const hash = (x, y = 0) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
-const sm = (t) => t * t * (3 - 2 * t);
-function noise1(x) { const i = Math.floor(x), f = sm(x - i); return hash(i) * (1 - f) + hash(i + 1) * f; }
-function noise2(x, y) {
-  const i = Math.floor(x), j = Math.floor(y), fx = sm(x - i), fy = sm(y - j);
-  return (hash(i, j) * (1 - fx) + hash(i + 1, j) * fx) * (1 - fy) + (hash(i, j + 1) * (1 - fx) + hash(i + 1, j + 1) * fx) * fy;
-}
-const fbm2 = (x, y) => noise2(x, y) * 0.55 + noise2(x * 2.1 + 5.2, y * 2.1 + 1.3) * 0.3 + noise2(x * 4.3 + 9.1, y * 4.3 + 7.7) * 0.15;
-const step01 = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-
-// Берег: дуга от запада через север к юго-востоку. th — пеленг в градусах, r — расстояние от центра дистанции.
-const TH0 = -100, TH1 = 128, DEPTH = 2100;
-const shoreR = (th) => 720 + 260 * noise1(th * 0.045 + 3.1) + 120 * noise1(th * 0.13 + 8.0) - 150 * Math.exp(-Math.pow((th - 62) / 9, 2));   // у посёлка мыс
-function landH(th, r) {
-  const t = (r - shoreR(th)) / DEPTH; if (t <= 0) return -2.5;
-  const edge = step01(TH0, TH0 + 14, th) * step01(TH1, TH1 - 14, th);           // к краям дуги берег сходит в воду
-  const ridge = 0.35 + 0.65 * noise1(th * 0.035 + 1.7), bumps = fbm2(th * 0.09, t * 6);
-  const plain = 5.5 * step01(0, 0.035, t), hills = (50 + 190 * ridge) * step01(0.05, 0.75, t) * (0.45 + 0.75 * bumps);
-  return (plain + hills) * edge - 2.5 * (1 - edge);
-}
-const polar = (th, r) => [r * Math.sin(th * DEG), -r * Math.cos(th * DEG)];
 
 export function createScenery(world) {
   const scene = world.scene;
@@ -102,7 +80,7 @@ export function createScenery(world) {
     const [cx, cz] = polar(66, shoreR(66) + 150), cy = landH(66, shoreR(66) + 150);
     box(11, 9, 20, cx, cy + 4, cz, 0.4, WHITE); cyl(5, 5, 20, cx + 8, cy + 9.5, cz - 6, WHITE); cyl(5.6, 0.2, 9, cx + 8, cy + 24, cz - 6, [0.16, 0.24, 0.2], 1, 8);
     // причал и яхты у него
-    const thP = 60, rP = shoreR(thP), [px, pz] = polar(thP, rP - 55), ang = Math.PI / 2 - (thP + 180) * DEG;
+    const thP = PIER_TH, rP = shoreR(thP), [px, pz] = polar(thP, rP - 55), ang = Math.PI / 2 - (thP + 180) * DEG;
     box(130, 0.5, 5, px, 1.5, pz, ang, WOODC);
     for (let i = 0; i < 9; i++) { const [qx, qz] = polar(thP, rP - 115 + i * 14); cyl(0.5, 0.5, 4, qx + 2.4 * Math.cos(thP * DEG), 0.2, qz + 2.4 * Math.sin(thP * DEG), DARK, 1, 6); }
     for (let i = 0; i < 9; i++) {
@@ -112,29 +90,99 @@ export function createScenery(world) {
       cyl(0.16, 0.1, L * 1.25, qx + ox, 1.2 + L * 0.62, qz + oz, [0.6, 0.6, 0.6], 1, 6);
     } }
   // маяк на островке к северо-западу
-  const LH = polar(-26, 520);
+  const LH = [SPOT.lighthouse.x, SPOT.lighthouse.z];
   { const [x, z] = LH;
     const rock = B.CreateSphere('rock', { diameter: 70, segments: 10 }, scene); rock.scaling.set(1, 0.11, 0.7); rock.position.set(x, -0.6, z); rock.rotation.y = 0.6; paint(rock, [0.2, 0.19, 0.18]);
     const rock2 = B.CreateSphere('rock2', { diameter: 34, segments: 8 }, scene); rock2.scaling.set(1, 0.16, 0.8); rock2.position.set(x + 30, -0.8, z + 10); paint(rock2, [0.17, 0.16, 0.15]);
     cyl(7.4, 6.6, 6, x, 5.5, z, RED); cyl(6.6, 5.9, 6, x, 11.5, z, WHITE); cyl(5.9, 5.2, 6, x, 17.5, z, RED); cyl(5.2, 4.6, 6, x, 23.5, z, WHITE);
     cyl(6.6, 6.6, 0.5, x, 26.7, z, DARK); cyl(3.4, 3.4, 3.4, x, 28.6, z, GLASS, 0, 10); cyl(4.2, 0.3, 2.6, x, 31.6, z, RED, 1, 10);
     box(9, 4.5, 6.5, x - 9, 4.2, z + 3, 0.3, WHITE); box(9.6, 0.5, 7, x - 9, 6.7, z + 3, 0.3, ROOF); }
+
+  // ---- места, которые можно найти: остров, скалы, шхуна, форт, бухта. Размеры и положение в model/bay.js ----
+  const blob = (d, sx, sy, sz, x, y, z, rot, rgb, seg = 10) => { const m = B.CreateSphere('blob', { diameter: d, segments: seg }, scene); m.scaling.set(sx, sy, sz); m.position.set(x, y, z); m.rotation.y = rot; return paint(m, rgb); };
+  const STONE = [0.3, 0.27, 0.24], SANDC = [0.56, 0.5, 0.36], PINE = [0.055, 0.13, 0.065], TRUNK = [0.2, 0.13, 0.08];
+  // остров с соснами: песчаная отмель, холм и деревья по нему
+  { const I = SPOT.island, top = 6.4;
+    blob(2, I.a * 1.24, 1.9, I.b * 1.3, I.x, -0.55, I.z, I.rot, SANDC, 14);
+    blob(2, I.a, top + 1, I.b, I.x, -1, I.z, I.rot, [0.19, 0.26, 0.1], 14);
+    let seed = 40; const rnd = () => hash(seed++, 3.7);
+    for (let i = 0; i < 13; i++) {
+      const a = rnd() * 6.283, q = 0.15 + 0.6 * Math.sqrt(rnd()), lx = Math.cos(a) * q * I.a, lz = Math.sin(a) * q * I.b, w = turn(I, lx, lz);
+      const y = -1 + (top + 1) * Math.sqrt(Math.max(0, 1 - q * q)) - 0.3, hgt = 7 + rnd() * 5;
+      cyl(0.55, 0.4, hgt * 0.45, w.x, y + hgt * 0.22, w.z, TRUNK, 1, 6);
+      cyl(hgt * 0.5, 0.3, hgt * 0.55, w.x, y + hgt * 0.62, w.z, PINE, 1, 7); cyl(hgt * 0.34, 0.1, hgt * 0.42, w.x, y + hgt * 0.95, w.z, PINE, 1, 7);
+    }
+    const hut = turn(I, -I.a * 0.72, I.b * 0.25); box(4.5, 2.6, 3.4, hut.x, 2.6, hut.z, I.rot + 0.3, WOODC); box(5, 0.35, 3.9, hut.x, 4.05, hut.z, I.rot + 0.3, DARK); }
+  // три скалы: каждая сложена из гранёных глыб, сдвинутых и повёрнутых друг относительно друга
+  { const R = SPOT.rocks; let seed = 90; const rnd = () => hash(seed++, 5.1);
+    const chunk = (d0, d1, h, x, y, z, rgb, seg) => { const m = B.CreateCylinder('rk', { diameterBottom: d0, diameterTop: d1, height: h, tessellation: seg }, scene); m.position.set(x, y, z); m.rotation.set((rnd() - 0.5) * 0.22, rnd() * 6.28, (rnd() - 0.5) * 0.22); m.convertToFlatShadedMesh(); return paint(m, rgb); };
+    ROCKS.forEach((k, i) => {
+      const x = R.x + k.dx, z = R.z + k.dz, c = STONE.map((v) => v * (0.92 + 0.1 * i));
+      chunk(k.d * 1.9, k.d * 1.25, 2.4, x + (rnd() - 0.5) * 2, 0.1, z + (rnd() - 0.5) * 2, c.map((v) => v * 0.78), 7);        // подошва, её лижет волна
+      let y = 0.8, d = k.d, ox = 0, oz = 0;
+      for (let j = 0; j < 4; j++) {
+        const h = k.h * [0.36, 0.3, 0.24, 0.16][j], d1 = d * (0.78 - 0.05 * j) * (0.9 + 0.2 * rnd());
+        chunk(d, d1, h * 1.12, x + ox, y + h / 2, z + oz, c.map((v) => v * (0.92 + 0.16 * rnd())), 5 + (j + i) % 3);
+        y += h; d = d1 * 1.04; ox += (rnd() - 0.5) * d * 0.28; oz += (rnd() - 0.5) * d * 0.28;
+      }
+      for (let j = 0; j < 3; j++) { const a = rnd() * 6.28, q = k.d * (0.7 + 0.5 * rnd()), sd = 1.6 + rnd() * 2.2; chunk(sd, sd * 0.5, sd * 0.8, x + Math.cos(a) * q, 0.1, z + Math.sin(a) * q, c.map((v) => v * 0.7), 5); }   // обломки у воды
+    }); }
+  // затонувшая шхуна: корпус лежит на борту под самой водой, над водой нос, две мачты и рей
+  { const W = SPOT.wreck, root = new B.TransformNode('wreck', scene); root.position.set(W.x, -0.9, W.z); root.rotation.set(0.5, W.rot, 0.2);
+    const part = (m) => { m.parent = root; return m; }, RUST = [0.3, 0.17, 0.1], OLD = [0.27, 0.2, 0.13];
+    const hull = part(B.CreateSphere('wh', { diameter: 2, segments: 12 }, scene)); hull.scaling.set(13, 2.6, 3.3); paint(hull, RUST);
+    const deck = part(B.CreateBox('wd', { width: 19, height: 0.3, depth: 4.6 }, scene)); deck.position.y = 1.5; paint(deck, OLD);
+    const cabin = part(B.CreateBox('wc', { width: 4.5, height: 1.8, depth: 3 }, scene)); cabin.position.set(-5, 2.4, 0); paint(cabin, OLD);
+    for (const [x, h] of [[4.5, 17], [-3.5, 14]]) { const m = part(B.CreateCylinder('wm', { diameterBottom: 0.6, diameterTop: 0.32, height: h, tessellation: 7 }, scene)); m.position.set(x, 1.5 + h / 2, 0); paint(m, OLD); }
+    for (let i = 0; i < 7; i++) { const rib = part(B.CreateBox('wr', { width: 0.3, height: 0.35, depth: 6.4 }, scene)); rib.position.set(-9 + i * 3, 1.72, 0); paint(rib, RUST.map((v) => v * 0.75)); }   // бимсы палубы
+    const rail = part(B.CreateBox('wl', { width: 21, height: 0.7, depth: 0.25 }, scene)); rail.position.set(0, 1.9, -2.4); paint(rail, OLD);
+    const yard = part(B.CreateCylinder('wy', { diameter: 0.28, height: 8, tessellation: 6 }, scene)); yard.rotation.x = Math.PI / 2; yard.position.set(4.5, 13.5, 0); paint(yard, OLD);
+    const sprit = part(B.CreateCylinder('ws', { diameterBottom: 0.4, diameterTop: 0.2, height: 8, tessellation: 6 }, scene)); sprit.rotation.z = -Math.PI / 2 + 0.25; sprit.position.set(15.5, 2.6, 0); paint(sprit, OLD); }
+  // старый форт: круглая башня с зубцами на скале, рядом обломок стены и флагшток
+  { const F = SPOT.fort, WALL = [0.4, 0.37, 0.32];
+    blob(64, 1, 0.17, 0.86, F.x, -1.2, F.z, 0.4, STONE.map((v) => v * 0.85), 12);
+    cyl(17, 15, 13, F.x, 9.6, F.z, WALL, 1, 18); cyl(13.4, 13.4, 0.4, F.x, 15.9, F.z, DARK, 1, 18);
+    for (let i = 0; i < 12; i++) { if (i === 3 || i === 4 || i === 8) continue; const a = i / 12 * 6.283; box(2.3, 1.7, 1.5, F.x + Math.cos(a) * 7.0, 16.9, F.z + Math.sin(a) * 7.0, -a + Math.PI / 2, WALL); }
+    box(2.2, 3.6, 0.6, F.x - 8.1, 5.6, F.z, Math.PI / 2, DARK);                                  // ворота
+    for (let i = 0; i < 5; i++) { const a = 2.2 + i * 0.22; box(4.4, 5.5 - i * 0.9, 1.6, F.x + Math.cos(a) * 17, 5.2 - i * 0.45, F.z + Math.sin(a) * 15, -a + Math.PI / 2, WALL.map((v) => v * 0.93)); }
+    cyl(0.22, 0.16, 8, F.x + 3, 20, F.z + 2, DARK, 1, 6); box(2.6, 1.5, 0.08, F.x + 4.4, 23, F.z + 2, 0, RED); }
+  // тихая бухта: лодочный сарай, слип, мостки и яхта на якоре
+  { const th = COVE_TH, r0 = shoreR(th), ang = Math.PI / 2 - (th + 180) * DEG;
+    const [hx, hz] = polar(th + 1.2, shoreR(th + 1.2) + 26), hy = landH(th + 1.2, shoreR(th + 1.2) + 26);
+    box(11, 4.2, 7, hx, hy + 1.6, hz, ang, WOODC); const roof = B.CreateCylinder('r', { diameter: 9, height: 12, tessellation: 3 }, scene); roof.rotation.set(0, ang, Math.PI / 2); roof.position.set(hx, hy + 4.4, hz); roof.scaling.x = 0.5; paint(roof, ROOF);
+    box(2.6, 2.8, 0.3, hx - 5.6 * Math.sin(th * DEG), hy + 1.0, hz + 5.6 * Math.cos(th * DEG), ang + Math.PI / 2, DARK);
+    const [jx, jz] = polar(th - 1.6, shoreR(th - 1.6) - 14); box(36, 0.4, 2.6, jx, 1.0, jz, ang, WOODC);
+    for (let i = 0; i < 4; i++) { const [qx, qz] = polar(th - 1.6, shoreR(th - 1.6) - 30 + i * 9); cyl(0.4, 0.4, 3.4, qx + 1.3 * Math.cos(th * DEG), 0, qz + 1.3 * Math.sin(th * DEG), DARK, 1, 6); }
+    const Y = SPOT.coveYacht; box(11, 1.6, 3.2, Y.x, 0.45, Y.z, 0.5, [0.05, 0.09, 0.22]); box(4.2, 0.9, 2.2, Y.x - 0.6, 1.65, Y.z + 0.3, 0.5, WHITE); cyl(0.18, 0.11, 14, Y.x + 0.8, 8.2, Y.z - 0.45, [0.62, 0.62, 0.62], 1, 6);
+    const [bx, bz] = polar(th + 3.5, shoreR(th + 3.5) + 4); box(4.2, 0.7, 1.5, bx, landH(th + 3.5, shoreR(th + 3.5) + 4) + 0.5, bz, 1.1, [0.5, 0.08, 0.05]); void r0; }
   for (const m of parts) m.computeWorldMatrix(true);
   const props = B.Mesh.MergeMeshes(parts, true, true); props.material = mat; props.isPickable = false; props.alwaysSelectAsActiveMesh = true;
+
+  // ---- буй с колоколом: стоит на якоре в открытой воде, качается на волне; огонь мигает вместе с маяком ----
+  const buoy = new B.TransformNode('bellBuoy', scene); buoy.position.set(SPOT.bell.x, 0, SPOT.bell.z);
+  { const bp = [], put = (m, rgb, a = 1) => { const n = m.getTotalVertices(), c = new Float32Array(n * 4); for (let i = 0; i < n; i++) { c[i * 4] = rgb[0]; c[i * 4 + 1] = rgb[1]; c[i * 4 + 2] = rgb[2]; c[i * 4 + 3] = a; } m.setVerticesData(B.VertexBuffer.ColorKind, c); bp.push(m); return m; };
+    const c2 = (d0, d1, h, x, y, z, rgb, a, seg = 12) => { const m = B.CreateCylinder('c', { diameterBottom: d0, diameterTop: d1, height: h, tessellation: seg }, scene); m.position.set(x, y, z); return put(m, rgb, a); };
+    c2(2.3, 2.7, 1.5, 0, 0.1, 0, RED, 1); c2(2.7, 2.2, 0.5, 0, 1.1, 0, RED, 1); c2(2.24, 2.24, 0.22, 0, 0.55, 0, WHITE, 1);
+    for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.4, m = c2(0.13, 0.13, 3.3, Math.cos(a) * 0.68, 2.9, Math.sin(a) * 0.68, DARK, 1, 5); m.rotation.set(Math.sin(a) * 0.17, 0, -Math.cos(a) * 0.17); }
+    c2(1.0, 1.0, 0.14, 0, 4.5, 0, DARK, 1, 10); c2(0.8, 0.36, 0.7, 0, 3.3, 0, [0.62, 0.46, 0.14], 1, 10); c2(0.12, 0.12, 0.6, 0, 3.95, 0, DARK, 1, 5);
+    c2(0.42, 0.42, 0.55, 0, 4.85, 0, GLASS, 0, 8); c2(0.5, 0.05, 0.4, 0, 5.3, 0, RED, 1, 8);
+    for (const m of bp) m.computeWorldMatrix(true);
+    const mesh = B.Mesh.MergeMeshes(bp, true, true); mesh.material = mat; mesh.isPickable = false; mesh.alwaysSelectAsActiveMesh = true; mesh.parent = buoy; }
 
   // ---- чайки: кружат у маяка, у причала и неподалёку от лодки ----
   const gullMat = new B.StandardMaterial('gull', scene); gullMat.disableLighting = true; gullMat.emissiveColor = new B.Color3(0.82, 0.84, 0.86); gullMat.backFaceCulling = false;
   const wing = (s) => { const m = new B.Mesh('wing', scene), vd = new B.VertexData(); vd.positions = [0, 0, 0, 0.16, 0, s * 0.02, -0.02, 0.03, s * 0.42, -0.12, 0, s * 0.62, -0.14, 0, s * 0.02]; vd.indices = [0, 1, 2, 0, 2, 4, 2, 3, 4]; vd.applyToMesh(m); m.material = gullMat; m.isPickable = false; m.setEnabled(false); return m; };
   const wingL = wing(-1), wingR = wing(1), gulls = [];
-  const homes = [{ x: LH[0], z: LH[1], y: 30, r: 45 }, { x: polar(60, shoreR(60) - 60)[0], z: polar(60, shoreR(60) - 60)[1], y: 16, r: 40 }, { boat: true, y: 13, r: 22 }, { boat: true, y: 20, r: 38 }];
-  for (let i = 0; i < 9; i++) {
+  const homes = [{ x: LH[0], z: LH[1], y: 30, r: 45 }, { x: polar(60, shoreR(60) - 60)[0], z: polar(60, shoreR(60) - 60)[1], y: 16, r: 40 }, { boat: true, y: 13, r: 22 }, { boat: true, y: 20, r: 38 }, { x: SPOT.island.x, z: SPOT.island.z, y: 24, r: 50 }, { x: SPOT.wreck.x, z: SPOT.wreck.z, y: 20, r: 26 }];
+  for (let i = 0; i < 12; i++) {
     const n = new B.TransformNode('gull', scene), a = wingL.clone('gl'), b = wingR.clone('gr'); a.parent = b.parent = n; a.setEnabled(true); b.setEnabled(true); n.scaling.setAll(1.7);
     gulls.push({ n, a, b, home: homes[i % homes.length], ph: hash(i, 3) * 6.28, sp: 0.16 + 0.1 * hash(i, 5), rk: 0.7 + 0.6 * hash(i, 9), fl: 3 + 2 * hash(i, 11), cx: 0, cz: 0 });
   }
 
   const glow = new B.Vector2();
-  // t — время, с; bx, bz — лодка
-  function update(t, dt, bx, bz) {
+  // t — время, с; bx, bz — лодка; env — волны (для буя)
+  function update(t, dt, bx, bz, env) {
+    if (env) { const h = env.heightAt(SPOT.bell.x, SPOT.bell.z, 3); buoy.position.y = h * 0.9; buoy.rotation.x = 0.1 * Math.sin(t * 1.3) + 0.05 * Math.sin(t * 2.9 + 1); buoy.rotation.z = 0.09 * Math.sin(t * 1.05 + 2) + 0.04 * Math.sin(t * 3.3); }
     mat.setVector3('uCam', world.camera.position);
     const sky = world.state.sky, night = sky ? Math.min(1, Math.max(0, (14 - sky.elev) / 8)) + (sky.cloud > 0.8 ? 0.35 : 0) : 0;
     const ph = (t % 5) / 5, flash = Math.pow(Math.max(0, 1 - Math.abs(ph - 0.5) * 9), 2);      // проблеск раз в пять секунд

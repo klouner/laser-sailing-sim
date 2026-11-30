@@ -71,6 +71,20 @@ export function createAudio() {
     for (const hz of [311, 392]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = hz; o.connect(f); o.start(t); o.stop(t + dur + 0.05); }
     f.connect(g); g.connect(fx);
   }
+  // звонкий тон с затуханием: частоты и доли громкости
+  function ring(parts, dur, gain, at = 0) {
+    if (!ctx || !enabled) return;
+    const t = ctx.currentTime + at;
+    for (const [hz, k] of parts) {
+      const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine'; o.frequency.value = hz;
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(gain * k, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0006, t + dur * (0.5 + 0.5 * k));
+      o.connect(g); g.connect(fx); o.start(t); o.stop(t + dur + 0.05);
+    }
+  }
+  // колокол буя: основной тон и негармонические обертоны; k — громкость по расстоянию, 0..1
+  function bell(k) { if (k > 0.01) ring([[587, 1], [1174 * 1.19, 0.5], [587 * 2.76, 0.32], [587 * 5.4, 0.12]], 2.4, 0.3 * clamp(k, 0, 1)); }
+  // найдено место: два тона вверх
+  function chime() { ring([[660, 1], [1320, 0.3]], 0.7, 0.28); ring([[990, 1], [1980, 0.3]], 1.1, 0.28, 0.16); }
   function splash() { burst(900, 0.9, 0.55); burst(2600, 0.5, 0.2, 'bandpass'); }
 
   // s: { aws — вымпельный ветер, м/с; speed — ход, м/с; luff — 0..1; sheet — текущий угол шкота; slam — волна над носом, м; paused }
@@ -114,7 +128,7 @@ export function createAudio() {
   }
   function setEnabled(v) { enabled = v; if (v) start(); }
   function setVolume(v) { volume = clamp(+v || 0, 0, 1); }
-  return { start, update, thud, splash, horn, setEnabled, setVolume, get volume() { return volume; }, get running() { return !!ctx && ctx.state === 'running'; },
+  return { start, update, thud, splash, horn, bell, chime, setEnabled, setVolume, get volume() { return volume; }, get running() { return !!ctx && ctx.state === 'running'; },
     // для проверок: текущее усиление шин фона и сигналов
     get gains() { return ctx ? { amb: master.gain.value, fx: fx.gain.value, level } : null; } };
 }
