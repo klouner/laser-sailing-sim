@@ -11,6 +11,7 @@
     "models": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python blender/build_boat.py && node tools/compress-models.mjs",
     "models:committee": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python blender/build_committee.py && node tools/compress-models.mjs",
     "models:sailor": "/Applications/Blender.app/Contents/MacOS/Blender --background --python blender/build_sailor.py && node tools/compress-models.mjs",
+    "models:places": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python blender/build_places.py && node tools/compress-models.mjs",
     "models:pack": "node tools/compress-models.mjs"
   },
   "dependencies": {

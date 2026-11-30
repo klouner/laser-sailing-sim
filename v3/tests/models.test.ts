@@ -9,6 +9,11 @@ import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 // @ts-ignore
 import { FLAG_KEYS, makeCommittee } from '../src/gfx/committee.ts';
 import { makeMark } from '../src/gfx/marks';
+import { loadPlaces, type PlaceGroup } from '../src/gfx/places3d';
+// @ts-ignore: модуль на чистом JS
+import { layout, SOLIDS, PLACES, placeAt, landHit } from '../src/model/bay.js';
+// @ts-ignore
+import { SHAPES } from '../src/model/bayShapes.js';
 
 const file = (name: string) => new Uint8Array(readFileSync(new URL(`../public/models/${name}`, import.meta.url)));
 function world() {
@@ -72,3 +77,32 @@ describe('сжатые копии моделей', () => {
   });
 });
 
+
+describe('места акватории из Blender', () => {
+  it('в файле есть все узлы расстановки: каждая группа собирается, буй и яхта остаются подвижными', async () => {
+    const w = world(), got: PlaceGroup[] = [];
+    await loadPlaces(w.scene, null, layout(), (g) => got.push(g), file('places.glb'));
+    const want = [...new Set(layout().map((e: any) => e.group))].sort();
+    expect(got.map((g) => g.name).sort()).toEqual(want);
+    const live = got.flatMap((g) => [...g.live.keys()]).sort(); expect(live).toEqual(['buoy', 'cove_yacht']);
+    const all = got.flatMap((g) => [...g.meshes, ...g.live.values()]);
+    for (const m of all) { expect(m.getTotalVertices(), m.name).toBeGreaterThan(10); expect(m.hasVertexAlpha, m.name).toBe(false); expect(m.getVerticesData('color'), m.name).toBeTruthy(); }
+    // нагрузка: всего на воде и берегу не больше трети миллиона треугольников, лес разбит на части берега
+    expect(tris(all)).toBeLessThan(330000);
+    expect(got.find((g) => g.name === 'forest')!.meshes.length).toBeGreaterThan(2);
+    // маяк стоит там, где его ищет игра: вершина башни над местом «Маяк»
+    const lh = got.find((g) => g.name === 'lighthouse')!.meshes[0]; lh.computeWorldMatrix(true); lh.refreshBoundingInfo();
+    const bb = lh.getBoundingInfo().boundingBox, P0 = PLACES[0];
+    expect(bb.maximumWorld.y).toBeGreaterThan(28); expect(Math.hypot(bb.centerWorld.x - P0.x, bb.centerWorld.z - P0.z)).toBeLessThan(25);
+  });
+  it('формы препятствий записаны для каждого места на воде, и до каждого места по-прежнему можно дойти', () => {
+    for (const k of ['lighthouse', 'island', 'rocks', 'wreck', 'buoy', 'fort', 'pier', 'cove_jetty', 'cove_yacht']) expect((SHAPES as Record<string, number[][]>)[k], k).toBeTruthy();
+    expect(SOLIDS.length).toBeGreaterThan(15);
+    for (const p of PLACES) {
+      // в круге места есть свободная вода
+      let free = 0; for (let a = 0; a < 6.28; a += 0.2) for (const k of [0.3, 0.6, 0.9]) if (!landHit(p.x + Math.cos(a) * p.r * k, p.z + Math.sin(a) * p.r * k, 4)) free++;
+      expect(free, p.name).toBeGreaterThan(8);
+    }
+    expect(placeAt(-6, 24)).toBe(-1);
+  });
+});

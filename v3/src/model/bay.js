@@ -2,6 +2,8 @@
 // Отсюда берут геометрию и картинка (gfx/scenery.js), и карта в меню, и проверка «лодка упёрлась в берег».
 // Оси мира: x — на восток, z — на юг. Пеленг th — в градусах от севера по часовой стрелке, r — от центра дистанции.
 
+import { SHAPES } from './bayShapes.js';
+
 const DEG = Math.PI / 180;
 // плавный шум: одна и две координаты
 export const hash = (x, y = 0) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -45,19 +47,69 @@ export const SPOT = {
 // поворот вокруг вертикали, как его делает движок: местные оси предмета -> мир
 export const turn = (o, lx, lz) => { const c = Math.cos(o.rot || 0), s = Math.sin(o.rot || 0); return { x: o.x + lx * c + lz * s, z: o.z - lx * s + lz * c }; };
 
+// ---- куда ставятся модели мест (public/models/places.glb, узлы собирает blender/build_places.py) ----
+// Узел стоит в точке x, z мира на высоте y и повёрнут вокруг вертикали на rot (как у движка: местная ось x узла
+// смотрит в мире по (cos rot, −sin rot)). group — какую простую фигуру берега модель заменяет, когда загрузится.
+// live — узел не вклеивается в общую сетку: игра двигает его сама (буй и яхта на якоре качаются).
+const L = SPOT.lighthouse, I = SPOT.island, W = SPOT.wreck, R = SPOT.rocks;
+export const ROCKS = [{ dx: 0, dz: 0, h: 16, d: 10 }, { dx: 15, dz: 7, h: 11, d: 8 }, { dx: -9, dz: 14, h: 7.5, d: 7 }];
+const seaward = (th) => Math.atan2(-Math.cos(th * DEG), -Math.sin(th * DEG));       // поворот, при котором ось x узла смотрит от берега к центру акватории
+const put = (group, node, x, z, rot = 0, y = 0, o = {}) => ({ group, node, x, y, z, rot, scale: 1, ...o });
+const onLand = (group, node, th, r, rot, o) => { const [x, z] = polar(th, r); return put(group, node, x, z, rot, landH(th, r) - 0.25, o); };
+export function layout() {
+  const out = [
+    put('lighthouse', 'lighthouse', L.x, L.z), put('island', 'island', I.x, I.z), put('rocks', 'rocks', R.x, R.z), put('fort', 'fort', SPOT.fort.x, SPOT.fort.z),
+    put('wreck', 'wreck', W.x, W.z, W.rot), put('buoy', 'buoy', SPOT.bell.x, SPOT.bell.z, 0, 0, { live: true }),
+    put('pier', 'pier', ...polar(PIER_TH, shoreR(PIER_TH)), seaward(PIER_TH)),
+    put('cove', 'cove_boathouse', ...polar(COVE_TH + 1.3, shoreR(COVE_TH + 1.3) + 1), seaward(COVE_TH + 1.3)),
+    put('cove', 'cove_jetty', ...polar(COVE_TH - 1.7, shoreR(COVE_TH - 1.7) + 2), seaward(COVE_TH - 1.7)),
+    put('cove', 'cove_yacht', SPOT.coveYacht.x, SPOT.coveYacht.z, 0.5, 0, { live: true }),
+    onLand('cove', 'rowboat', COVE_TH + 3.4, shoreR(COVE_TH + 3.4) + 3.5, 1.1), onLand('cove', 'rowboat', COVE_TH + 3.9, shoreR(COVE_TH + 3.9) + 5, 0.7),
+  ];
+  // у бухты: сосны и кусты вокруг сарая, домик выше по склону
+  { let seed = 300; const rnd = () => hash(seed++, 2.9);
+    for (let i = 0; i < 26; i++) { const th = COVE_TH - 7 + rnd() * 14, r = shoreR(th) + 14 + rnd() * 90, k = rnd(); if (Math.abs(th - COVE_TH - 1.3) < 1.1 && r < shoreR(th) + 45) continue;
+      out.push(onLand('cove', k < 0.25 ? 'bush' : ['pine_a', 'pine_b', 'pine_c'][i % 3], th, r, rnd() * 6.28, { scale: 0.8 + rnd() * 0.5 })); }
+    out.push(onLand('cove', 'house_b', COVE_TH + 3.2, shoreR(COVE_TH + 3.2) + 58, seaward(COVE_TH + 3.2) + Math.PI / 2)); }
+  // посёлок на мысу: дома коньком вдоль берега, колокольня-ориентир
+  { let seed = 1; const rnd = () => hash(seed++, 7.3);
+    for (let i = 0; i < 34; i++) {
+      const th = 50 + rnd() * 26, r = shoreR(th) + 35 + rnd() * 260;
+      out.push(onLand('village', 'house_' + 'abcd'[Math.floor(rnd() * 4) % 4], th, r, seaward(th) + Math.PI / 2 + (rnd() - 0.5) * 0.9 + (rnd() < 0.5 ? Math.PI : 0), { scale: 0.9 + rnd() * 0.25 }));
+    }
+    out.push(onLand('village', 'church', 66, shoreR(66) + 150, seaward(66) + 0.4)); }
+  // лес на склонах: дальние деревья упрощённые, стоят там, где берег покрашен тёмной зеленью
+  { let seed = 900; const rnd = () => hash(seed++, 4.1);
+    for (let i = 0; i < 2600 && out.length < 760; i++) {
+      const th = TH0 + 9 + rnd() * (TH1 - TH0 - 18), t = 0.012 + rnd() * 0.2, r = shoreR(th) - 12 + t * DEPTH, k = rnd();
+      if (fbm2(th * 0.3 + 4, t * 14 + 2) < 0.5 || (th > 47 && th < 79 && r < shoreR(th) + 330)) continue;
+      const h = landH(th, r); if (h < 4 || h > 170) continue;
+      out.push(onLand('forest', 'pine_low', th, r, k * 6.28, { scale: 0.9 + rnd() * 0.9, sector: Math.floor((th - TH0) / 46) }));
+    } }
+  return out;
+}
+
 // Твёрдое на воде: отрезки с радиусом (точка — отрезок нулевой длины). Берег проверяется отдельно, по shoreR.
+// Формы берутся из моделей (bayShapes.js пишет сборщик Blender); пока модели места нет, действует простая форма.
 const dot = (p, r) => ({ x0: p.x, z0: p.z, x1: p.x, z1: p.z, r });
 const bar = (a, b, r) => ({ x0: a.x, z0: a.z, x1: b.x, z1: b.z, r });
-const L = SPOT.lighthouse, LA = { ...L, rot: 0.6 }, I = SPOT.island, W = SPOT.wreck, R = SPOT.rocks;
-export const ROCKS = [{ dx: 0, dz: 0, h: 16, d: 10 }, { dx: 15, dz: 7, h: 11, d: 8 }, { dx: -9, dz: 14, h: 7.5, d: 7 }];
-export const SOLIDS = [
-  bar(turn(LA, -15, 0), turn(LA, 15, 0), 22), dot({ x: L.x + 30, z: L.z + 10 }, 15),
-  bar(turn(I, -26, 0), turn(I, 26, 0), 37),
-  ...ROCKS.map((k) => dot({ x: R.x + k.dx, z: R.z + k.dz }, k.d * 0.8)),
-  bar(turn(W, -11, 0), turn(W, 11, 0), 4.5),
-  dot(SPOT.bell, 1.5), dot(SPOT.fort, 29),
-  bar(SPOT.pierEnd, SPOT.pierRoot, 12), dot(SPOT.coveYacht, 6.5),
-];
+const LA = { ...L, rot: 0.6 };
+const SIMPLE = {
+  lighthouse: [bar(turn(LA, -15, 0), turn(LA, 15, 0), 22), dot({ x: L.x + 30, z: L.z + 10 }, 15)],
+  island: [bar(turn(I, -26, 0), turn(I, 26, 0), 37)],
+  rocks: ROCKS.map((k) => dot({ x: R.x + k.dx, z: R.z + k.dz }, k.d * 0.8)),
+  wreck: [bar(turn(W, -11, 0), turn(W, 11, 0), 4.5)], buoy: [dot(SPOT.bell, 1.5)], fort: [dot(SPOT.fort, 29)],
+  pier: [bar(SPOT.pierEnd, SPOT.pierRoot, 12)], cove_yacht: [dot(SPOT.coveYacht, 6.5)],
+};
+export const SOLIDS = [];
+{ const done = new Set();
+  for (const e of layout()) {
+    const sh = SHAPES[e.node]; if (!sh || e.live) continue;        // буй и яхта на якоре качаются и разворачиваются: у них простой круг
+    done.add(e.node);
+    // оси узла: x на восток, y на север; в мире север — это −z
+    for (const [x0, y0, x1, y1, r] of sh) SOLIDS.push(bar(turn(e, x0 * e.scale, -y0 * e.scale), turn(e, x1 * e.scale, -y1 * e.scale), r * e.scale));
+  }
+  for (const k in SIMPLE) if (!done.has(k)) SOLIDS.push(...SIMPLE[k]); }
 
 /**
  * Упёрлась ли точка в берег или в предмет на воде. pad — запас вокруг точки, м.

@@ -65,6 +65,7 @@ let QUALITY = LEVELS[level];
 const world = createWorld(canvas, { antialias: level !== 'low' && !(isTouch && DEVICE_DPR >= 2) });
 let dpr = QUALITY.maxDpr;
 world.engine.setHardwareScalingLevel(1 / dpr); world.setUpscaled(dpr < DEVICE_DPR - 0.3);
+holdBackground();                    // до первого кадра качается только лодка ученика: остальное подождёт (gfx/assets.ts)
 const scenery = createScenery(world);
 if (!SKIES[prefs.sky]) prefs.sky = 'morning';
 world.setSky(prefs.sky);
@@ -73,7 +74,6 @@ const camera = world.camera;
 const stats = initAnalytics({ gl: world.engine._gl, state: () => ({ app: 'v3', fps: Math.round(perf.fps), quality: level, mode: mode === 'lesson' && lessons.run.lesson ? 'lesson:' + lessons.run.lesson.id : mode, cam: camMode }) });
 
 const env = createEnvironment();   // волны и порывы: общие для физики, качки и шейдеров
-holdBackground();                    // до первого кадра качается только лодка ученика: остальное подождёт (gfx/assets.ts)
 await preloadBoats(world.scene, 0);   // модель из Blender: лодка ученика; соперников догружает fleet.js
 const boat = createBoat(world, env, { color: sailColor() });
 const spray = createSpray(world, env);
@@ -796,7 +796,7 @@ function simulate(dt) {
   const e = sprayE; e.x = state.x; e.z = state.z; e.fx = out.fx; e.fz = out.fz; e.sx = out.sx; e.sz = out.sz; e.vx = out.Vx; e.vz = out.Vz;
   e.heave = boat.sea.heave; e.sf = boat.sea.sf; e.speed = out.capsized ? 0 : Math.max(0, state.vf);
   spray.update(ctl.paused ? 0 : dt, e, fx.level >= 1);
-  scenery.update(t, dt, state.x, state.z, env);
+  scenery.update(t, dt, state.x, state.z, env, out.windFrom);
   fleet.update(dt, t, ctl.windFrom, ctl.windSpeed, course.race, ctl.paused, state, course.group.visible ? course.obstacle : null);
   if (course.hit) { course.hit = false; audio.thud(2.2); toast('Навал на судейский катер' + (course.race.active ? ': это нарушение, штрафной оборот' : ''), false, 3200); }
   // берег, острова и камни: лодку не пускает дальше, ход гасится тем сильнее, чем прямее она в них идёт

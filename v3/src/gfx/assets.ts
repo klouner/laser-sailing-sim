@@ -47,5 +47,18 @@ export function modelBytes(name: string, background = false): Promise<Uint8Array
   }
   return p;
 }
+/**
+ * Самая поздняя загрузка: файл начинает качаться, когда показан первый кадр и докачались матрос, катер, знаки и лодки
+ * соперников. Так грузятся модели мест акватории: до них сотни метров, а матрос нужен на лодке сразу.
+ */
+export function modelBytesLast(name: string): Promise<Uint8Array> {
+  let p = cache.get(name);
+  if (!p) {
+    // после первого кадра остальные модели ещё только встают в очередь: даём им на это секунду с небольшим
+    p = gate.then(() => breathe(1300)).then(() => Promise.all(slots)).then(() => breathe(200)).then(() => Promise.all(slots)).then(() => load(name));
+    p.catch(() => cache.delete(name)); cache.set(name, p);
+  }
+  return p;
+}
 /** Уступить кадру: тяжёлый разбор моделей идёт кусками между кадрами, а не одной долгой задачей. */
 export const breathe = (ms = 0): Promise<void> => new Promise((r) => setTimeout(r, ms));
