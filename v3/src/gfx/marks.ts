@@ -49,7 +49,7 @@ export function makeMark(world: WorldLike, rgb: number[], kind: MarkKind = 'cyli
     inst.setEnabled(true); inst.position.set(0, 0, 0);
     for (const m of inst.getChildMeshes(false)) {
       m.isPickable = false;
-      if (m.getTotalVertices() > 0) world.addBoatMesh(m, { cast: false, receive: false, reflect: true });
+      if (m.getTotalVertices() > 0) world.addBoatMesh(m, { cast: false, receive: false, reflect: true, anchor: node });
       if (flagG && m.name.includes('mark_flag')) { flagG.position.copyFrom(m.position); m.parent = flagG; m.position.set(0, 0, 0); }
     }
   });

@@ -204,10 +204,40 @@ export function createWorld(canvas, { antialias = true } = {}) {
   oceanMat = oceanFor(2); ocean.material = oceanMat;
 
   // ---- регистрация мешей лодки: кто отбрасывает тень и кто отражается ----
-  function addBoatMesh(mesh, { cast = true, receive = true, reflect = true } = {}) {
-    if (cast) { shadowGen.addShadowCaster(mesh, false); shadowMask.renderList.push(mesh); }
+  // Лодка рисуется четыре раза за кадр: сама, в карту теней, в тень на воде и в отражение. Поэтому в три последних
+  // прохода идёт только то, что в них можно разглядеть:
+  //  - мелочь (блоки, утки, люверсы — меньше 300 треугольников) не отбрасывает тень и не отражается;
+  //  - у чужого предмета (катер, знаки) указан anchor — узел, по которому меряется расстояние до лодки ученика:
+  //    дальше GATE_FAR метров он из этих проходов убирается. Списки проходов движок рисует целиком, не глядя, видно ли.
+  const GATE_FAR = 70, gates = new Map();
+  const lists = () => [shadowGen.getShadowMap().renderList, shadowMask.renderList, mirror.renderList];
+  function addBoatMesh(mesh, { cast = true, receive = true, reflect = true, anchor = null } = {}) {
+    if (mesh.getTotalIndices() < 900) { cast = false; reflect = false; }
     if (receive) mesh.receiveShadows = true;
+    if (!cast && !reflect) return;
+    if (anchor) { let g = gates.get(anchor); if (!g) { g = { on: true, items: [] }; gates.set(anchor, g); } g.items.push({ mesh, cast, reflect }); }
+    if (cast) { shadowGen.addShadowCaster(mesh, false); shadowMask.renderList.push(mesh); }
     if (reflect) mirror.renderList.push(mesh);
+  }
+  let gateTick = 0;
+  function updateGates(x, z) {
+    if (++gateTick % 20) return;
+    for (const [anchor, g] of gates) {
+      const p = anchor.getAbsolutePosition(), want = anchor.isEnabled() && Math.hypot(p.x - x, p.z - z) < (g.on ? GATE_FAR + 10 : GATE_FAR);
+      if (want === g.on) continue;
+      g.on = want; const [a, b, c] = lists();
+      for (const it of g.items) for (const [l, use] of [[a, it.cast], [b, it.cast], [c, it.reflect]]) { if (!use) continue; const i = l.indexOf(it.mesh); if (want && i < 0) l.push(it.mesh); else if (!want && i >= 0) l.splice(i, 1); }
+    }
+  }
+  // На телефоне отражение и тень на воде обновляются через кадр, по очереди: рябь скрывает задержку в один кадр.
+  // Карта теней самой лодки считается каждый кадр: тень на палубе не должна дрожать.
+  let lite = false, stagger = 0;
+  function setLite(v) { lite = !!v; applyRates(); }
+  function applyRates() {
+    const r = lite ? 2 : 1;
+    mirror.refreshRate = state.fx.mirror ? r : 0; shadowMask.refreshRate = state.fx.shadow ? 1 : 0;
+    stagger = lite && state.fx.shadow && state.fx.mirror ? 2 : 0;       // тень на воде переводится на свой такт кадром позже отражения
+    if (lite && state.fx.shadow && !state.fx.mirror) shadowMask.refreshRate = 2;
   }
 
   // ---- кадр ----
@@ -218,6 +248,8 @@ export function createWorld(canvas, { antialias = true } = {}) {
   const frac = (v) => v - Math.floor(v);
   // f: { dt, paused, x, z, fx, fz, speed, capsized, windFrom (град), windKn, compass 0..1, noGo, arrow, marks: [{x,z,r,a,color:[r,g,b]}] }
   function update(env, f) {
+    updateGates(f.x, f.z);
+    if (stagger && --stagger === 0) { shadowMask.refreshRate = 2; shadowMask.resetRefreshCounter(); }
     const dt = f.paused ? 0 : f.dt, s = state.sky;
     const wa = (f.windFrom + 180) * DEG, wx = Math.sin(wa), wz = -Math.cos(wa);
     // небо и вода стоят вокруг камеры; сетка воды переезжает целыми метрами, волны при этом считаются в мировых координатах
@@ -320,7 +352,7 @@ export function createWorld(canvas, { antialias = true } = {}) {
     oceanMat = oceanFor(q); ocean.material = oceanMat; state.fx.wave = q >= 2; state.waterQuality = q;
     state.fx.mirror = level >= 2; state.fx.foam = true; state.fx.shadow = level >= 1; state.fx.bloom = level >= 1;      // след на воде нужен на любом качестве: он недорог
     pipeline.bloomEnabled = state.fx.bloom;
-    mirror.refreshRate = state.fx.mirror ? 1 : 0; shadowMask.refreshRate = state.fx.shadow ? 1 : 0;
+    applyRates();
     foamA.refreshRate = foamB.refreshRate = state.fx.foam ? 1 : 0;
     if (shadowSize && shadowGen.mapSize !== shadowSize) shadowGen.mapSize = shadowSize;
   }
@@ -331,5 +363,5 @@ export function createWorld(canvas, { antialias = true } = {}) {
     pipeline.fxaaEnabled = !v;
     try { pipeline.sharpenEnabled = v; if (v) { pipeline.sharpen.edgeAmount = 0.22; pipeline.sharpen.colorAmount = 1; } } catch (e) { pipeline.fxaaEnabled = true; }
   }
-  return { B, engine, scene, camera, skyMats, setUpscaled, sun, sunDir, shadowGen, pipeline, ocean, get oceanMat() { return oceanMat; }, rippleTex, skyDome, mirror, shadowMask, noiseTex, state, setSky, addBoatMesh, update, setEffects, render: () => scene.render() };
+  return { B, engine, scene, camera, skyMats, setUpscaled, sun, sunDir, shadowGen, pipeline, ocean, get oceanMat() { return oceanMat; }, rippleTex, skyDome, mirror, shadowMask, noiseTex, state, setSky, addBoatMesh, update, setEffects, setLite, render: () => scene.render() };
 }

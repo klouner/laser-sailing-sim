@@ -39,7 +39,7 @@ const LEVELS = {
   high: { maxDpr: Math.min(DEVICE_DPR, DENSE ? 2.5 : 2), minDpr: Math.min(DEVICE_DPR, DENSE ? 1.75 : 1), shadow: 2048, fx: 2 },
 };
 const LEVEL_NAME = { low: 'низкое', med: 'среднее', high: 'высокое' };
-const prefs = { quality: 'auto', fps: false, sound: true, volume: 60, sky: 'morning', fleet: true, sail: 0, secret: [] };
+const prefs = { quality: 'auto', fps: false, sound: true, volume: 60, sky: 'morning', fleet: true, sail: 0, secret: [], saver: false };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('laser3d3.view') || '{}')); } catch (e) {}
 if (!LEVELS[prefs.quality]) prefs.quality = 'auto';
 const savePrefs = () => { try { localStorage.setItem('laser3d3.view', JSON.stringify(prefs)); } catch (e) {} };
@@ -66,6 +66,7 @@ const world = createWorld(canvas, { antialias: level !== 'low' && !(isTouch && D
 let dpr = QUALITY.maxDpr;
 world.engine.setHardwareScalingLevel(1 / dpr); world.setUpscaled(dpr < DEVICE_DPR - 0.3);
 holdBackground();                    // до первого кадра качается только лодка ученика: остальное подождёт (gfx/assets.ts)
+world.setLite(isTouch);              // на телефоне отражение и тень на воде обновляются через кадр
 const scenery = createScenery(world);
 if (!SKIES[prefs.sky]) prefs.sky = 'morning';
 world.setSky(prefs.sky);
@@ -658,6 +659,17 @@ function resize() {
 }
 // Адаптивное разрешение: если кадры идут медленно, плавно снижаем плотность пикселей; при запасе — возвращаем
 const perf = { acc: 0, n: 0, slow: 0, fast: 0, cap: QUALITY.maxDpr, fps: 0 };
+// Темп кадров. Экран на 120 Гц просит кадр вдвое чаще, чем нужно глазу на воде: телефон греется зря, поэтому на таких
+// экранах рисуется каждый второй кадр. Режим «беречь батарею» держит 30 кадров на любом экране.
+const pace = { last: 0, gaps: [], screen: 1 / 60, target: 0 };
+function paceSkip(now) {
+  const gap = (now - pace.prev) / 1000; pace.prev = now;
+  if (gap > 0 && gap < 0.1) { pace.gaps.push(gap); if (pace.gaps.length > 40) pace.gaps.shift(); if (pace.gaps.length >= 20) pace.screen = [...pace.gaps].sort((a, b) => a - b)[Math.floor(pace.gaps.length * 0.25)]; }
+  pace.target = prefs.saver ? 1 / 30 : pace.screen < 1 / 100 ? 1 / 60 : 0;
+  if (!pace.target) return false;
+  if (now - pace.last < (pace.target - 0.35 * pace.screen) * 1000) return true;
+  pace.last = now; return false;
+}
 const fx = { level: QUALITY.fx };                    // читают эффекты сцены: брызги, пена, отражение
 function setLevel(name) {
   level = name; QUALITY = LEVELS[name]; fx.level = QUALITY.fx;
@@ -680,23 +692,30 @@ function adaptQuality(rawDt) {
   perf.acc += rawDt; perf.n++;
   if (perf.acc < 1) return;
   const avg = perf.acc / perf.n; perf.acc = 0; perf.n = 0; perf.fps = 1 / avg;
-  if (perf.probe) {                                    // проверка: помогло ли снижение плотности
-    if (++perf.probe.t >= 2) {
-      if (perf.fps < perf.probe.fps * 1.12) { dpr = perf.probe.from; perf.cap = dpr; perf.noRes = true; layoutDirty = true; }
+  if (perf.probe) {                                    // проверка: помогло ли снижение плотности или уровня
+    if (++perf.probe.t >= (perf.probe.level ? 3 : 2)) {
+      if (perf.fps < perf.probe.fps * 1.12) {
+        if (perf.probe.level) {
+          // Сняли эффекты, а кадров не прибавилось: частоту держит сам браузер (режим энергосбережения даёт ровно 30)
+          // или узкое место не в картинке. Возвращаем качество и больше его не трогаем.
+          setLevel(perf.probe.level); perf.noRes = true; perf.noFx = true;
+        } else { dpr = perf.probe.from; perf.cap = dpr; perf.noRes = true; layoutDirty = true; }
+      }
       perf.probe = null; perf.slow = 0; perf.fast = 0;
     }
     if (prefs.fps) showFps();
     return;
   }
-  if (avg > 1 / 42) { perf.slow++; perf.fast = 0; } else if (avg < 1 / 56) { perf.fast++; perf.slow = 0; } else { perf.slow = 0; perf.fast = 0; }
+  const goal = pace.target || 1 / 60;                 // при 30 кадрах по своей воле «медленно» начинается ниже 21
+  if (avg > goal * 1.43) { perf.slow++; perf.fast = 0; } else if (avg < goal * 1.07) { perf.fast++; perf.slow = 0; } else { perf.slow = 0; perf.fast = 0; }
   if (perf.slow >= 2 && dpr > QUALITY.minDpr && !perf.noRes) {
     perf.probe = { fps: perf.fps, from: dpr, t: 0 };
     perf.cap = Math.min(perf.cap, dpr);              // выше этого уровня больше не поднимаемся без долгого запаса
     dpr = Math.max(QUALITY.minDpr, +(dpr - 0.25).toFixed(2)); perf.slow = 0; layoutDirty = true;
-  } else if (perf.slow >= 4 && prefs.quality === 'auto' && level !== 'low') {
-    const keep = perf.noRes;
+  } else if (perf.slow >= 4 && prefs.quality === 'auto' && level !== 'low' && !perf.noFx) {
+    const keep = perf.noRes, from = level, was = perf.fps;
     setLevel(level === 'high' ? 'med' : 'low');      // плотность уже на пределе, а кадров мало: снимаем эффекты
-    perf.noRes = keep;
+    perf.noRes = keep; perf.probe = { fps: was, level: from, t: 0 };
   } else if (perf.fast >= 8 && dpr < perf.cap - 0.01) {
     dpr = Math.min(perf.cap, +(dpr + 0.25).toFixed(2)); perf.fast = 0; layoutDirty = true;
   }
@@ -756,6 +775,8 @@ $('volume').addEventListener('input', (e) => { prefs.volume = +e.target.value; s
 showVolume();
 $('showFps').checked = prefs.fps;
 $('showFps').addEventListener('change', (e) => { prefs.fps = e.target.checked; savePrefs(); showFps(); });
+$('saver').checked = !!prefs.saver;
+$('saver').addEventListener('change', (e) => { prefs.saver = e.target.checked; savePrefs(); perf.slow = 0; perf.fast = 0; toast(prefs.saver ? 'Беречь батарею: 30 кадров в секунду, картинка та же' : 'Обычная частота кадров', false, 3000); });
 const tmpA = new V3(), tmpB = new V3(), tmpC = new V3();
 
 let mapAcc = 1, physAcc = 0, lastGybeSeen = -1;
@@ -813,8 +834,9 @@ function simulate(dt) {
   if (fleet.contact) { state.vf *= 0.8; audio.thud(1.6); toast(`Касание с лодкой ${fleet.contact}` + (course.race.active ? ': по правилам это штрафной оборот' : ''), false, 3200); }
   return out;
 }
-function frame() {
+function frame(now) {
   requestAnimationFrame(frame);
+  if (paceSkip(now || performance.now())) return;
   const rawDt = clock.getDelta();
   tipTick(rawDt);
   adaptQuality(rawDt);

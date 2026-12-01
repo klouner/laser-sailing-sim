@@ -161,7 +161,7 @@ export function createBoat(world: any, env: any, opts: { player?: boolean; num?:
     if (!m) { const c = ROPE_RGB[n] || [0.5, 0.5, 0.5]; m = new B.PBRMaterial(n, scene); m.albedoColor = new B.Color3(c[0], c[1], c[2]); m.roughness = 0.9; m.metallic = 0; mats.set(n, m); }   // в облегчённой модели материалов снастей нет
     m.backFaceCulling = false; return m;
   };
-  const mk = (name: string, nCtrl: number, seg: number, sides: number, mat: string, parent: any = hull, o: object = { cast: false }) => { const r = new Rope(scene, name, nCtrl, seg, sides, matOf(mat), parent); reg(r.mesh, o); return r; };
+  const mk = (name: string, nCtrl: number, seg: number, sides: number, mat: string, parent: any = hull, o: object = { cast: false, reflect: false }) => { const r = new Rope(scene, name, nCtrl, seg, sides, matOf(mat), parent); reg(r.mesh, o); return r; };
   const V = () => new B.Vector3();
   const sheet = mk('sheet', 7, 6, 6, 'rope_sheet'), sheetPts = [V(), V(), V(), V(), V(), V(), V()], sheetSags = [0, 0, 0, 0, 0, 0];
   const hand = player ? mk('handSheet', 5, 6, 6, 'rope_sheet') : null, handPts = [V(), V(), V(), V(), V()], handSags = [0, 0, 0, 0];

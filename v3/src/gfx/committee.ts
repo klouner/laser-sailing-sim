@@ -9,7 +9,7 @@ import { modelBytes } from './assets';
 
 export interface WorldLike {
   scene: B.Scene;
-  addBoatMesh(mesh: AbstractMesh, o?: { cast?: boolean; receive?: boolean; reflect?: boolean }): void;
+  addBoatMesh(mesh: AbstractMesh, o?: { cast?: boolean; receive?: boolean; reflect?: boolean; anchor?: unknown }): void;
 }
 /** Сигналы стартовой процедуры: флаг класса, «П», «X». Оранжевый флаг линии и кормовой подняты всегда. */
 export interface RaceFlags { cls?: boolean; P?: boolean; X?: boolean }
@@ -47,7 +47,7 @@ export function makeCommittee(world: WorldLike, src: string | ArrayBufferView | 
       if (m.getTotalVertices() === 0) continue;                 // пустой корень загрузчика
       const isFlag = m.name.startsWith('flag_');
       if (isFlag) m.alwaysSelectAsActiveMesh = true;            // полотнище качается: рамку отсечения не пересчитываем
-      world.addBoatMesh(m, { cast: !isFlag, receive: !isFlag, reflect: true });
+      world.addBoatMesh(m, { cast: !isFlag, receive: !isFlag, reflect: true, anchor: node });
     }
     for (const k of FLAG_KEYS) {
       const mesh = box.meshes.find((m) => m.name === 'flag_' + k) as B.Mesh | undefined;
